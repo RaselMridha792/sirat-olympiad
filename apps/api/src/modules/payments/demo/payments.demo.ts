@@ -226,9 +226,5 @@ export const paymentsDemoGenerator: DemoGenerator = {
       'book_orders',
       orders.map((o) => o.id as string),
     );
-
-    ctx.count('payments', payments.length);
-    ctx.count('registrations', registrations.length);
-    ctx.count('book_orders', orders.length);
   },
 };

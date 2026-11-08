@@ -116,7 +116,6 @@ describe('paymentsDemoGenerator', () => {
     const { batch, students, ambassadors } = await demoBatch();
     const auditBefore = await prisma.auditLog.count();
     const eventsBefore = await prisma.paymentEvent.count();
-    const counts: Record<string, number> = {};
     const now = new Date();
 
     await prisma.$transaction(
@@ -134,10 +133,8 @@ describe('paymentsDemoGenerator', () => {
               data: ids.map((rowId) => ({ batchId: batch.id, tableName: table, rowId })),
             });
           },
-          count: (key, n) => {
-            counts[key] = (counts[key] ?? 0) + n;
-          },
           progress: async () => undefined,
+          count: () => undefined, // TODO(C on main): gone from DemoContext in B; the generator never calls it
         };
         await paymentsDemoGenerator.load(ctx);
       },
@@ -210,7 +207,7 @@ describe('paymentsDemoGenerator', () => {
     const config = { enabled: true, env: 'sandbox' } as PaymentConfig;
     expect(await paymentsAllowDemo(prisma, config)).toEqual({ ok: true });
 
-    // Every row registered for the batch, and the admin card's counts.
+    // Every row registered for the batch: the admin card's counts come from the registry (exam's demoCounts).
     const registry = await prisma.demoRecord.groupBy({
       by: ['tableName'],
       where: { batchId: batch.id },
@@ -219,11 +216,6 @@ describe('paymentsDemoGenerator', () => {
     const registeredCount = Object.fromEntries(registry.map((r) => [r.tableName, r._count._all]));
     expect(registeredCount).toMatchObject({
       pending_registrations: attempts.length,
-      payments: payments.length,
-      registrations: registrations.length,
-      book_orders: orders.length,
-    });
-    expect(counts).toEqual({
       payments: payments.length,
       registrations: registrations.length,
       book_orders: orders.length,
