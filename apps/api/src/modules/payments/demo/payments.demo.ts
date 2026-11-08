@@ -47,9 +47,13 @@ const ORDER_SHARE = 0.6;
 const yymmdd = (d: Date) =>
   new Date(d.getTime() + DHAKA_OFFSET_MS).toISOString().slice(2, 10).replace(/-/g, '');
 
-function plans(students: readonly DemoUser[], ctx: DemoContext): Map<string, Plan> {
-  const order = ctx.rng.shuffle(students);
-  const out = new Map<string, Plan>();
+/**
+ * The plan per demo account. Every ambassador is a paid, registered student (approval needs a registration:
+ * ambassadors.service), and the students share SHARES. Jury members never register.
+ */
+function plans(ctx: DemoContext): Map<string, Plan> {
+  const out = new Map<string, Plan>(ctx.users.ambassadors.map((a) => [a.id, 'paid']));
+  const order = ctx.rng.shuffle(ctx.users.students.filter((s) => !out.has(s.id)));
   let at = 0;
   for (const [kind, share] of SHARES) {
     const n = Math.round(order.length * share);
@@ -67,7 +71,7 @@ export const paymentsDemoGenerator: DemoGenerator = {
   async load(ctx: DemoContext): Promise<void> {
     await ctx.progress('payments');
     const { tx, rng, now } = ctx;
-    const plan = plans(ctx.users.students, ctx);
+    const plan = plans(ctx);
     const used = new Set<string>();
     const unique = (make: () => string): string => {
       for (;;) {
@@ -90,7 +94,11 @@ export const paymentsDemoGenerator: DemoGenerator = {
     const registrations: Prisma.RegistrationCreateManyInput[] = [];
     const paidStudents: Array<{ student: DemoUser; registrationId: string; paidAt: Date }> = [];
 
-    for (const student of ctx.users.students) {
+    // One row set per account, even if a later users generator listed someone in both lists.
+    const accounts = new Map(
+      [...ctx.users.ambassadors, ...ctx.users.students].map((u) => [u.id, u]),
+    );
+    for (const student of accounts.values()) {
       const kind = plan.get(student.id) ?? 'none';
       if (kind === 'none') continue;
       // A pending one started minutes ago; the rest over the last three weeks. Every date lies before the load's clock.
