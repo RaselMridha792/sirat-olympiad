@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { GraduationCap, Info, Lock, Mail, Phone, School, Tag, User } from 'lucide-react';
+import { GraduationCap, Info, Mail, Phone, School, Tag, User } from 'lucide-react';
 import type { CurrentRegistration, RegistrationInfo } from '@sirat/shared';
 import { Button, cn, Field, SelectField } from '@sirat/ui';
 import { useHydrated } from '@/components/auth/useHydrated';
@@ -41,7 +41,7 @@ const answerOf = (err: unknown) =>
 
 /**
  * The registration wizard (old registration-full: Step1, Step2, payment). Three steps on one form, then PayStation:
- * 1. about you (name, mobile, email, password), 2. your school (district, institution, education type, class,
+ * 1. about you (name, mobile, email; no password: the participant ID is the login), 2. your school (district, institution, education type, class,
  * promo code), 3. check and pay. Nothing is stored in the browser: the form goes to POST /registrations/start once,
  * the API keeps it server-side and answers with the checkout URL (06-API "Registration and payment").
  * - The submit stays disabled until hydrated, and the form posts (never GET): a submit before React ran can never
@@ -254,19 +254,6 @@ export function RegisterWizard({ locale, info }: { locale: Locale; info: WizardI
               onChange={update('email')}
               error={fieldText.email}
               icon={<Mail size={18} />}
-            />
-            <Field
-              label={m.fields.password}
-              name="password"
-              type="password"
-              autoComplete="new-password"
-              required
-              maxLength={128}
-              hint={m.fields.passwordHint}
-              value={values.password}
-              onChange={update('password')}
-              error={fieldText.password}
-              icon={<Lock size={18} />}
             />
           </>
         ) : null}

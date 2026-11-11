@@ -14,7 +14,6 @@ import { PasswordService } from '../src/modules/auth/password.service';
 import { PrismaService } from '../src/prisma/prisma.service';
 import { makeUser } from './helpers';
 import {
-  PASSWORD,
   bootPaymentsApp,
   caller,
   email,
@@ -156,7 +155,6 @@ function startBody(startRequestId: string, address: string, phone?: string) {
     name: 'TEST Busy',
     phone: phone ?? `017${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`,
     email: address,
-    password: PASSWORD,
     district: 'Dhaka',
     institution: 'Sirat Test School',
     educationType: EDUCATION_TYPES[0],

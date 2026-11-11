@@ -4,14 +4,14 @@ import type { RegistrationMessages } from '../../i18n/messages/registration.ts';
 /*
  * The registration form's rules, the same as the API's StartRegistrationDto checks (06-API "Registration and
  * payment"), so a student sees a mistake on the step where it is, before anything is sent. The server checks
- * everything again; the common-password list is only on the server. Pure, for node --test.
+ * everything again. There is no password (P2): students sign in with their email and participant ID. Pure, for
+ * node --test.
  */
 
 export interface FormValues {
   name: string;
   phone: string;
   email: string;
-  password: string;
   district: string;
   institution: string;
   educationType: string;
@@ -27,7 +27,7 @@ export type StepKey = (typeof STEPS)[number];
 
 /** Which fields each input step holds; the review step holds none. */
 export const STEP_FIELDS: Record<StepKey, readonly FieldKey[]> = {
-  you: ['name', 'phone', 'email', 'password'],
+  you: ['name', 'phone', 'email'],
   school: ['district', 'institution', 'educationType', 'gradeLevelId', 'promoCode'],
   review: [],
 };
@@ -36,7 +36,6 @@ export const EMPTY_FORM: FormValues = {
   name: '',
   phone: '',
   email: '',
-  password: '',
   district: '',
   institution: '',
   educationType: '',
@@ -72,10 +71,6 @@ function check(field: FieldKey, v: FormValues, choices: FormChoices): InvalidKey
       if (!email) return 'required';
       return email.length <= f.emailMax && EMAIL.test(email) ? null : 'email';
     }
-    case 'password':
-      if (!v.password) return 'required';
-      if (v.password.length < f.passwordMin) return 'passwordShort';
-      return v.password.length > f.passwordMax ? 'passwordLong' : null;
     case 'district':
       return choices.districts.includes(v.district) ? null : 'choose';
     case 'institution': {
@@ -118,7 +113,6 @@ export function toStartInput(values: FormValues, startRequestId: string): StartR
     name: squash(values.name),
     phone: normalizeBdMobile(values.phone) ?? values.phone.trim(),
     email: values.email.trim().toLowerCase(),
-    password: values.password,
     district: values.district,
     institution: squash(values.institution),
     educationType: values.educationType,

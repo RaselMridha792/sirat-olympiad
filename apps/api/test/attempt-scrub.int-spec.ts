@@ -16,7 +16,6 @@ import {
 import { PrismaService } from '../src/prisma/prisma.service';
 import { makeRegistrationAttempt, makeUser, paymentData } from './helpers';
 import {
-  PASSWORD,
   bootPaymentsApp,
   caller,
   checkout,
@@ -38,7 +37,6 @@ const DAY = 86_400_000;
 const NOW = new Date();
 const ago = (days: number, from = NOW) => new Date(from.getTime() - days * DAY);
 const FORM = {
-  passwordHash: '$argon2id$v=19$m=19456,t=2,p=1$not-a-real-hash',
   district: 'Dhaka',
   institution: 'Sirat Test School',
   educationType: 'general',
@@ -250,7 +248,6 @@ describe('a student who comes back after the form was cleared (the browser kept 
       name: 'TEST Payer',
       phone: s.phone,
       email: s.email,
-      password: PASSWORD,
       district: 'Dhaka',
       institution: 'Sirat Test School',
       educationType: EDUCATION_TYPES[0],

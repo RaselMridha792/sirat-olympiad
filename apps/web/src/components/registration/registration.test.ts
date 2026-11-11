@@ -21,7 +21,6 @@ const valid: FormValues = {
   name: '  Nafis   Ahmed ',
   phone: '+880 1712-345678',
   email: ' Nafis@Example.com ',
-  password: 'Blue-river-moon-42',
   district: 'Dhaka',
   institution: ' Padma  Model School ',
   educationType: 'Bangla Medium (Bangla & English Version)',
@@ -41,7 +40,6 @@ describe('registration form rules (the API DTO, checked before sending)', () => 
       name: 'required',
       phone: 'required',
       email: 'required',
-      password: 'required',
     });
     assert.deepEqual(validateStep('school', EMPTY_FORM, choices), {
       district: 'choose',
@@ -54,7 +52,6 @@ describe('registration form rules (the API DTO, checked before sending)', () => 
       name: 'A',
       phone: '01212345678', // no such operator
       email: 'nafis@',
-      password: 'short',
       district: 'Atlantis',
       institution: 'X',
       promoCode: 'no spaces allowed',
@@ -63,17 +60,12 @@ describe('registration form rules (the API DTO, checked before sending)', () => 
       name: 'name',
       phone: 'phone',
       email: 'email',
-      password: 'passwordShort',
     });
     assert.deepEqual(validateStep('school', bad, choices), {
       district: 'choose',
       institution: 'institution',
       promoCode: 'promoCode',
     });
-    assert.equal(
-      validateStep('you', { ...valid, password: 'x'.repeat(129) }, choices).password,
-      'passwordLong',
-    );
     assert.equal(stepOf('email'), 'you');
     assert.equal(stepOf('promoCode'), 'school');
   });
@@ -85,7 +77,6 @@ describe('registration form rules (the API DTO, checked before sending)', () => 
       name: 'Nafis Ahmed',
       phone: '01712345678',
       email: 'nafis@example.com',
-      password: 'Blue-river-moon-42',
       district: 'Dhaka',
       institution: 'Padma Model School',
       educationType: 'Bangla Medium (Bangla & English Version)',
@@ -93,6 +84,7 @@ describe('registration form rules (the API DTO, checked before sending)', () => 
     });
     assert.equal(toStartInput({ ...valid, promoCode: ' AMB-7 ' }, 'r').promoCode, 'AMB-7');
     assert.equal('role' in input, false);
+    assert.equal('password' in input, false);
   });
 });
 
@@ -133,12 +125,11 @@ describe('registration API answers', () => {
     });
   });
 
-  it('maps the password policy, other 400s, throttles, server errors and no answer', () => {
+  it("maps any other 400 (an old client's password included), throttles, server errors and no answer", () => {
+    // No password since P2: an old page that still sends one gets the API's unknown-field 400, a form error.
     assert.deepEqual(
-      registrationProblem(
-        answer(400, 'BAD_REQUEST', ['This password is too common. Choose another one']),
-      ),
-      { kind: 'field', field: 'password', text: 'passwordCommon' },
+      registrationProblem(answer(400, 'BAD_REQUEST', ['property password should not exist'])),
+      { kind: 'form', text: 'invalid' },
     );
     assert.deepEqual(registrationProblem(answer(400, 'BAD_REQUEST', ['name must be longer'])), {
       kind: 'form',
