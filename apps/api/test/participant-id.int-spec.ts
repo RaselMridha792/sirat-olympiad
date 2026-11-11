@@ -14,6 +14,7 @@ import {
   dammDigit,
   formatParticipantId,
   isParticipantId,
+  maskParticipantId,
   PARTICIPANT_ID_SHOWN_HOURS,
 } from '@sirat/shared';
 import { ACCESS_COOKIE } from '../src/modules/auth/access-token.service';
@@ -183,7 +184,10 @@ describe('settlement, the result page, the dashboard and the email', () => {
     const me = await (
       await call('GET', '/registrations/me', { cookie: `${ACCESS_COOKIE}=${issued.accessToken}` })
     ).json();
-    expect(me).toMatchObject({ registered: true, participantId: id });
+    // Masked by the server; neither the full ID nor its digits are anywhere in /me.
+    expect(me).toMatchObject({ registered: true, participantIdMasked: maskParticipantId(id) });
+    expect(JSON.stringify(me)).not.toContain(id.slice(2, 12));
+    expect(me).not.toHaveProperty('participantId');
 
     // After the window the result page stops showing it (a shared computer); the dashboard and the email keep it.
     await env.prisma.pendingRegistration.updateMany({

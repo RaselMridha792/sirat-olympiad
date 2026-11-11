@@ -335,7 +335,7 @@ export function createMockSource(state: MockState | null): DataSource {
                 ? {
                     registered: true as const,
                     registeredAt: w.me.payment.paidAt ?? w.me.createdAt,
-                    participantId: MOCK_PARTICIPANT_ID,
+                    participantIdMasked: maskParticipantId(MOCK_PARTICIPANT_ID),
                     category: w.me.category,
                     gradeLevel: gradeOf(w.me.gradeLevelId)?.label ?? null,
                     payment: { ...w.me.payment },
