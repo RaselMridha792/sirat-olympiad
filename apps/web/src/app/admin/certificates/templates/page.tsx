@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { ArrowLeft, FileBadge, Plus } from 'lucide-react';
-import { CERTIFICATE_TYPES } from '@sirat/shared';
+import { CERTIFICATE_TYPES, type AdminCertificateTemplateRow } from '@sirat/shared';
 import { Badge, buttonClasses, DataTable, EmptyState, LinkPagination, PageHeader } from '@sirat/ui';
 import { getData } from '@/data';
 import { hrefWith, parseEnum, parsePageQuery, totalPages, type SearchParams } from '@/data/query';
@@ -14,6 +14,8 @@ import { requireAccess } from '@/lib/session';
 
 const PATH = '/admin/certificates/templates';
 const PAGE_SIZE = 20;
+/** Columns shown from md up; below it their facts sit in the first cell, and the link stays (core's rule). */
+const WIDE = 'hidden md:table-cell';
 
 export async function generateMetadata(): Promise<Metadata> {
   const { m } = await getMessages(certificateTemplatesMessages);
@@ -43,6 +45,14 @@ export default async function CertificateTemplatesPage({
   const pages = totalPages(list.total, list.pageSize);
   const n = (value: number) => formatNumber(locale, value);
   const versionHref = (id: string) => `${PATH}/${encodeURIComponent(id)}`;
+  const inUse = (r: AdminCertificateTemplateRow) =>
+    r.active ? (
+      <Link href={versionHref(r.active.id)} className="underline-offset-4 hover:underline">
+        <Badge tone="success">{m.list.activeVersion(n(r.active.version))}</Badge>
+      </Link>
+    ) : (
+      <Badge tone="neutral">{m.list.notActive}</Badge>
+    );
   const filterClass = (on: boolean) =>
     on
       ? 'rounded-full border border-secondary bg-secondary px-3 py-1 text-sm font-semibold text-white'
@@ -96,36 +106,45 @@ export default async function CertificateTemplatesPage({
           rows={list.items}
           rowKey={(r) => r.lineageId}
           columns={[
-            { key: 'type', header: m.list.table.type, render: (r) => cm.types[r.type] },
             {
               key: 'title',
               header: m.list.table.title,
               render: (r) => (
-                <span>
+                <>
                   <span className="block font-semibold text-ink">
                     {locale === 'bn' ? r.latest.titleBn : r.latest.titleEn}
                   </span>
                   <span className="block text-xs text-ink-muted">
                     {formatDate(locale, r.latest.createdAt)}
                   </span>
-                </span>
+                  {/* Below md the type, versions and in-use columns are hidden: they show here instead. */}
+                  <span className="mt-2 block text-xs text-ink-muted md:hidden">
+                    {cm.types[r.type]} · {m.list.table.versions}: {n(r.versions)}
+                  </span>
+                  <span className="mt-2 block md:hidden">{inUse(r)}</span>
+                </>
               ),
             },
-            { key: 'versions', header: m.list.table.versions, render: (r) => n(r.versions) },
+            {
+              key: 'type',
+              header: m.list.table.type,
+              headerClassName: WIDE,
+              className: `${WIDE} px-5 py-4 text-sm text-ink`,
+              render: (r) => cm.types[r.type],
+            },
+            {
+              key: 'versions',
+              header: m.list.table.versions,
+              headerClassName: WIDE,
+              className: `${WIDE} px-5 py-4 text-sm tabular-nums text-ink`,
+              render: (r) => n(r.versions),
+            },
             {
               key: 'active',
               header: m.list.table.active,
-              render: (r) =>
-                r.active ? (
-                  <Link
-                    href={versionHref(r.active.id)}
-                    className="underline-offset-4 hover:underline"
-                  >
-                    <Badge tone="success">{m.list.activeVersion(n(r.active.version))}</Badge>
-                  </Link>
-                ) : (
-                  <Badge tone="neutral">{m.list.notActive}</Badge>
-                ),
+              headerClassName: WIDE,
+              className: `${WIDE} px-5 py-4 text-sm text-ink`,
+              render: inUse,
             },
             {
               key: 'action',
