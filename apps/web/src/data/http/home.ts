@@ -1,6 +1,6 @@
 import {
   CATEGORIES,
-  isParticipantId,
+  MASKED_PARTICIPANT_ID_PATTERN,
   PAYMENT_STATUSES,
   type MyRegistration,
   type StudentExamListItem,
@@ -28,8 +28,8 @@ function isMyRegistration(v: unknown): v is MyRegistration {
   return (
     v.registered === true &&
     text(v.registeredAt) &&
-    text(v.participantId) &&
-    isParticipantId(v.participantId) &&
+    text(v.participantIdMasked) &&
+    MASKED_PARTICIPANT_ID_PATTERN.test(v.participantIdMasked) &&
     (v.category === null || (CATEGORIES as readonly unknown[]).includes(v.category)) &&
     (v.gradeLevel === null || text(v.gradeLevel)) &&
     isRecord(p) &&
@@ -46,7 +46,7 @@ const pickRegistration = (r: MyRegistration): MyRegistration =>
     ? {
         registered: true,
         registeredAt: r.registeredAt,
-        participantId: r.participantId,
+        participantIdMasked: r.participantIdMasked,
         category: r.category,
         gradeLevel: r.gradeLevel,
         payment: {

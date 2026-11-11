@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { dammDigit, type StudentExamListItem } from '@sirat/shared';
+import { dammDigit, maskParticipantId, type StudentExamListItem } from '@sirat/shared';
 import { pickNextExam } from './home.ts';
 import { createHttpSource } from './index.ts';
 import { DataRequestError, type ApiGet, type ApiResult } from './request.ts';
@@ -49,7 +49,7 @@ const PARTICIPANT_ID = `ON4821093755${dammDigit('4821093755')}`;
 const registration = {
   registered: true,
   registeredAt: '2026-11-01T04:00:00.000Z',
-  participantId: PARTICIPANT_ID,
+  participantIdMasked: maskParticipantId(PARTICIPANT_ID),
   category: 'activist',
   gradeLevel: 'Class 8',
   payment: {
@@ -178,9 +178,8 @@ test('the admin announcement list keeps only its fields and refuses an unknown s
   );
 });
 
-test('a registration whose participant ID is malformed or fails its check digit is not shown', async () => {
-  const bad = PARTICIPANT_ID.slice(0, -1) + String((Number(PARTICIPANT_ID.slice(-1)) + 1) % 10);
-  for (const participantId of [bad, 'ON123', null]) {
+test('a registration that carries a full participant ID (a login), or no masked one, is not shown', async () => {
+  for (const participantIdMasked of [PARTICIPANT_ID, 'ON123', null, 'ON 4821 0937 552']) {
     const home = await createHttpSource(
       fakeApi({
         '/users/me': { status: 200, body: profile },
@@ -189,10 +188,10 @@ test('a registration whose participant ID is malformed or fails its check digit 
           status: 200,
           body: { items: [], page: 1, pageSize: 3, total: 0 },
         },
-        '/registrations/me': { status: 200, body: { ...registration, participantId } },
+        '/registrations/me': { status: 200, body: { ...registration, participantIdMasked } },
       }),
     ).student.getHome();
-    assert.equal(home.registration, null, String(participantId));
+    assert.equal(home.registration, null, String(participantIdMasked));
   }
 });
 
