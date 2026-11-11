@@ -57,6 +57,8 @@ export const unavailableSource: DataSource = {
     listJuryRounds: fail,
     listJuryEntries: fail,
     listCertificates: fail,
+    listCertificateTemplates: fail,
+    getCertificateTemplate: fail,
     listAnnouncements: fail,
     listPayments: fail,
     getPayment: fail,

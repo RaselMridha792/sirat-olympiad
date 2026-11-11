@@ -65,6 +65,7 @@ const LEAK_NEEDLES = [
 
 // Sample values for dynamic segments (ids that exist in the dev mock), by route path.
 const SAMPLE = {
+  'admin/certificates/templates/[id]': 'tpl-2', // exam C1: the mock's active version
   'admin/exams/[id]': 'ex-r1-amb',
   'dashboard/exam/[id]': 'ex-r1-amb',
   'verify/[code]': 'ABCDEF012345', // the public certificate check (core C6c-1): not a dashboard page
