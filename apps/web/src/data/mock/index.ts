@@ -2,7 +2,9 @@ import {
   ADMIN_AUDIT_EXPORT,
   CATEGORIES,
   dammDigit,
+  maskParticipantId,
   DEFAULT_VIDEO_CRITERIA,
+  type AdminDiscountCode,
   type AdminRound,
   type AdminCertificateRow,
   type JuryEntryRow,
@@ -25,6 +27,7 @@ import {
   type MyBookOrderView,
   type AdminUserDetail,
   type AdminUserRow,
+  type AdmitCard,
   type AmbassadorLeaderboard,
   type AmbassadorOverview,
   type AnnouncementItem,
@@ -45,6 +48,7 @@ import {
   type StudentExamState,
   type StudentProfile,
 } from '@sirat/shared';
+import { mockDiscountCode, mockDiscountCodes, mockDiscountCodeUses } from './discount-codes.ts';
 import type { MockState } from '../mode';
 import type { DataSource } from '../source';
 import {
@@ -584,6 +588,7 @@ export function createMockSource(state: MockState | null): DataSource {
             const next = RANKS.find((r) => r.minPoints > points) ?? null;
             return {
               promoCode: mine?.promoCode ?? null,
+              participantIdMasked: maskParticipantId(MOCK_PARTICIPANT_ID),
               approvedAt: mine?.approvedAt ?? null,
               referralCount: mine?.referralCount ?? 0,
               points,
@@ -611,6 +616,7 @@ export function createMockSource(state: MockState | null): DataSource {
           },
           (): AmbassadorOverview => ({
             promoCode: null,
+            participantIdMasked: null,
             approvedAt: null,
             referralCount: 0,
             points: 0,
@@ -623,6 +629,43 @@ export function createMockSource(state: MockState | null): DataSource {
             tasks: [],
             recentReferrals: [],
           }),
+        ),
+
+      // The demo student's own admit card, as GET /admit-card answers it; ?mock=empty is a student who has not paid.
+      getAdmitCard: () =>
+        run(
+          (): AdmitCard | null => {
+            const w = getWorld();
+            if (!w.me.payment) return null;
+            const now = new Date(w.now).toISOString();
+            const next =
+              w.exams
+                .filter((e) => e.status === 'published' && e.roundId !== null && e.windowEnd > now)
+                .sort((a, b) => a.windowStart.localeCompare(b.windowStart))[0] ?? null;
+            return {
+              participantId: MOCK_PARTICIPANT_ID,
+              participantIdMasked: maskParticipantId(MOCK_PARTICIPANT_ID),
+              mode: 'online',
+              name: w.me.name,
+              category: w.me.category,
+              gradeLevel: gradeOf(w.me.gradeLevelId)?.label ?? null,
+              fee: {
+                amountMinor: w.me.payment.amountMinor,
+                currency: w.me.payment.currency,
+                paidAt: w.me.payment.paidAt,
+              },
+              registeredAt: w.me.payment.paidAt ?? w.me.createdAt,
+              exam: next && {
+                examId: next.id,
+                title: next.title,
+                windowStart: next.windowStart,
+                windowEnd: next.windowEnd,
+                durationMinutes: next.durationMinutes,
+                roundName: w.rounds.find((r) => r.id === next.roundId)?.name ?? null,
+              },
+            };
+          },
+          (): AdmitCard | null => null,
         ),
 
       // The mock ambassadors by points (equal points share a place), as the API ranks them.
@@ -1388,6 +1431,24 @@ export function createMockSource(state: MockState | null): DataSource {
         run(
           () => MOCK_SETTINGS.map((s) => ({ ...s })),
           () => MOCK_SETTINGS.map((s) => ({ ...s })),
+        ),
+
+      listDiscountCodes: (query) =>
+        run(
+          () => mockDiscountCodes(query),
+          () => emptyPage<AdminDiscountCode>(query),
+        ),
+
+      getDiscountCode: (id) =>
+        run(
+          () => mockDiscountCode(id),
+          () => null,
+        ),
+
+      listDiscountCodeUses: (id, query) =>
+        run(
+          () => mockDiscountCodeUses(id, query),
+          () => null,
         ),
 
       getDemoStatus: () =>

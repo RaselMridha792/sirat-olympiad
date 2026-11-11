@@ -1,4 +1,7 @@
 import type {
+  AdminDiscountCode,
+  AdminDiscountCodeQuery,
+  AdminDiscountCodeUses,
   AdminCertificateQuery,
   AdminCertificateRow,
   MyCertificate,
@@ -43,6 +46,7 @@ import type {
   AdminUserDetail,
   AdminUserQuery,
   AdminUserRow,
+  AdmitCard,
   AmbassadorLeaderboard,
   AmbassadorListSort,
   AmbassadorOverview,
@@ -90,6 +94,8 @@ export interface DataSource {
     listAnnouncements(query: PageQuery): Promise<Paginated<AnnouncementItem>>;
     /** GET /ambassador/me (role ambassador) */
     getAmbassador(): Promise<AmbassadorOverview>;
+    /** GET /admit-card: the caller's own admit card; null without a paid registration. */
+    getAdmitCard(): Promise<AdmitCard | null>;
     /** GET /ambassador/leaderboard: the caller's side by points, with their own place. */
     getAmbassadorLeaderboard(query: {
       page: number;
@@ -161,6 +167,12 @@ export interface DataSource {
     listPayments(query: AdminPaymentQuery): Promise<Paginated<AdminPaymentRow>>;
     /** GET /admin/payments/:id, with its events (null = not found) */
     getPayment(id: string): Promise<AdminPaymentDetail | null>;
+    /** GET /admin/discount-codes?q=&status=&linked=1&page= (admin only; payments D1) */
+    listDiscountCodes(query: AdminDiscountCodeQuery): Promise<Paginated<AdminDiscountCode>>;
+    /** GET /admin/discount-codes/:id (null = not found) */
+    getDiscountCode(id: string): Promise<AdminDiscountCode | null>;
+    /** GET /admin/discount-codes/:id/uses?page= (the paid uses with totals; null = not found) */
+    listDiscountCodeUses(id: string, query: PageQuery): Promise<AdminDiscountCodeUses | null>;
     /** GET /admin/settings (the keys an admin may change) */
     listSettings(): Promise<AdminSetting[]>;
     /** GET /admin/demo: the demo data card (admin only; DECISIONS 2026-11-08 "Demo data") */

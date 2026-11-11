@@ -1,6 +1,7 @@
 import type { DataSource } from '../source.ts';
 import { unavailableSource } from '../unavailable.ts';
 import { adminExams } from './admin-exams.ts';
+import { studentAdmitCard } from './admit-card.ts';
 import { adminAmbassadors, studentAmbassador } from './ambassador.ts';
 import { adminAudit } from './audit.ts';
 import { adminAnnouncements, studentAnnouncements } from './announcements.ts';
@@ -10,6 +11,7 @@ import { studentExams } from './exams.ts';
 import { studentHome } from './home.ts';
 import { adminLeaderboard, leaderboard } from './leaderboard.ts';
 import { adminPayments } from './payments.ts';
+import { adminDiscountCodes } from './discount-codes.ts';
 import { studentProfile } from './profile.ts';
 import type { ApiGet } from './request.ts';
 import { adminStats } from './stats.ts';
@@ -40,6 +42,7 @@ export function createHttpSource(get: ApiGet): DataSource {
       ...studentTeam(get),
       ...studentRound(get),
       ...studentCertificates(get),
+      ...studentAdmitCard(get),
     },
     leaderboard: {
       ...unavailableSource.leaderboard,
@@ -53,6 +56,7 @@ export function createHttpSource(get: ApiGet): DataSource {
       ...adminAnnouncements(get),
       ...adminAmbassadors(get),
       ...adminPayments(get),
+      ...adminDiscountCodes(get),
       ...adminDemo(get),
       ...adminBook(get),
       ...adminStats(get),
