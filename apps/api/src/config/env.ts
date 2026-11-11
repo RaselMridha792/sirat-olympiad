@@ -100,6 +100,12 @@ export class EnvVars {
   @IsOptional() @IsString() SES_SECRET_ACCESS_KEY?: string;
   @IsOptional() @Matches(/^https?:\/\/\S+$/) MAILPIT_URL?: string;
   @IsInt() @Min(1) @Max(65535) WORKER_HEALTH_PORT: number = 4001;
+  /**
+   * PDF renders a worker runs at once, per queue (the lead, C2). A render is synchronous CPU work in one Node thread,
+   * so more than 1 overlaps the database and Redis waits but does not multiply the drain rate: more worker replicas do.
+   */
+  @IsInt() @Min(1) @Max(4) ADMIT_CARD_PDF_CONCURRENCY: number = 2;
+  @IsInt() @Min(1) @Max(4) CERTIFICATE_PDF_CONCURRENCY: number = 2;
 
   // PayStation (payments plan section 3.5). Unset PAYSTATION_ENV = payments disabled; once set, the cross-field rules
   // in modules/payments/payment.config.ts apply at boot. The host is not configurable: an allow-list picks it.
