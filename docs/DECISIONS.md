@@ -33,6 +33,7 @@ One short entry per non-obvious technical or product decision. Newest first. For
   - A failed job keeps the error's name only; the worker logs the details through errorLogFields.
   - The version hash is kept only beside the file (which holds the ID itself), never in a job id or a log.
 - **The programme's name** moves to `@sirat/shared` `SITE_NAME`, read by the web's site facts and by the PDFs, so a print never differs from the site.
+
 ## 2026-11-11 — Certificate templates and the manual issue (exam C1, moved from core; the lead's approval, core's caps)
 
 1. **What:** an admin keeps one template per certificate type (participation, promotion, winner): a title and a body in English and Bangla, plain text with `{name}`, `{round}` and `{date}`, and up to 3 signatories (name and title in both languages, an optional signature image). One version per type is active. An admin can also issue one certificate to one student with a reason (`POST /admin/certificates/issue-one`), beside core's batch issue.
