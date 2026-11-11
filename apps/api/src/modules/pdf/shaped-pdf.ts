@@ -139,6 +139,36 @@ export class ShapedPdf {
     return lines;
   }
 
+  /**
+   * Wraps to at most `maxLines` lines, shrinking the size (half-point steps) until they fit; at `minSize` it keeps
+   * every line it needs, so nothing of the text is ever cut.
+   */
+  fitLines(
+    text: string,
+    maxWidth: number,
+    style: TextStyle,
+    maxLines: number,
+    minSize = 8,
+  ): { lines: string[]; size: number } {
+    for (let size = style.size; size >= minSize; size -= 0.5) {
+      const sized = { ...style, size };
+      const lines = this.wrap(text, maxWidth, sized);
+      if (lines.length <= maxLines && lines.every((l) => this.measure(l, sized) <= maxWidth))
+        return { lines, size };
+    }
+    return { lines: this.wrap(text, maxWidth, { ...style, size: minSize }), size: minSize };
+  }
+
+  /** Draws `text` centred on `centerX`, baseline at y; returns its width. */
+  textCentered(text: string, centerX: number, y: number, style: TextStyle): number {
+    return this.text(text, centerX - this.measure(text, style) / 2, y, style);
+  }
+
+  /** Draws `text` ending at `rightX`, baseline at y; returns its width. */
+  textRight(text: string, rightX: number, y: number, style: TextStyle): number {
+    return this.text(text, rightX - this.measure(text, style), y, style);
+  }
+
   /** Draws `text` with its baseline at (x, y); returns its width in points. */
   text(text: string, x: number, y: number, style: TextStyle): number {
     const page = this.page;
