@@ -83,7 +83,7 @@ One short entry per non-obvious technical or product decision. Newest first. For
    The email carries a credential on the owner's choice, and says to keep it private. The ID is never logged or written to the audit.
 5. **Next:**
    - P1b (built): the admin "issue a new ID", `POST /admin/users/:id/participant-id` with a reason. One transaction draws the new ID (same prefix), ends every session (A2's `endSessionsOf`), and audits the reason and the session count. The new ID goes only to the student's email; the admin never sees it, and nothing logs it. Access tokens already issued live out their TTL, as with "log out everywhere";
-   - P2: the registration form without a password, shipped with A2's login;
+   - P2 (built): the registration form without a password, shipped with A2's login. The DTO, the stored form and settlement carry no password (settlement ignores a hash an older form still has), and the wizard's first step asks only name, mobile and email. Migration `*_registration_no_password` clears any student or ambassador hash written in between, scrubs the hash from stored forms, and adds `users_no_password_for_students`, the reverse of A2's staff rule;
    - the RULEBOOK line comes in A2's login PR.
 
 ## 2026-11-10 — A global failed-login alert, the defence against spraying (lead; A2, part of the participant-ID login)
