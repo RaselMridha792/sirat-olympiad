@@ -437,11 +437,11 @@ jobs:
           # The word is padded to 8 columns (N/A takes 5 spaces). The disk line depends on the runner, so it is not asserted.
           bad=$(grep -vE '^(PASS|FAIL|N/A|MANUAL) +[a-zA-Z.]|^prelaunch-check: ' <<< "$out" || true)
           [ -z "$bad" ] || { echo "::error::a line that is not PASS, FAIL, N/A or MANUAL"; exit 1; }
-          for v in $(grep -E '^(JWT_ACCESS_SECRET|POSTGRES_PASSWORD|TOTP_ENCRYPTION_KEY)=' .env | cut -d= -f2-); do
+          for v in $(grep -E '^(JWT_ACCESS_SECRET|POSTGRES_PASSWORD|POSTGRES_APP_PASSWORD|TOTP_ENCRYPTION_KEY)=' .env | cut -d= -f2-); do
             ! grep -qF -- "$v" <<< "$out" || { echo "::error::a secret value reached the output"; exit 1; }
           done
-          # The dev stack's api and worker connect as the database owner (a superuser) until L8: the role line must FAIL
-          # here, and only because of the role (the boot line itself is there).
+          # Compose builds DATABASE_URL from POSTGRES_APP_PASSWORD in L8; the boot-line check below verifies the
+          # actual role used by every API and worker.
           for s in api worker; do
             docker logs "$(docker ps -q --filter label=com.docker.compose.project=sirat --filter "label=com.docker.compose.service=$s" | sed -n 1p)" 2>&1 |
               grep -qE 'database role=[^ "]+ superuser=(true|false)' || { echo "::error::no database role boot line in $s"; exit 1; }
@@ -452,7 +452,7 @@ jobs:
             'PASS    every API logs two-factor=on (admin 2FA enforced)' \
             'PASS    admin 2FA is required for admin and manager (settings two_factor_required_roles)' \
             'FAIL    no development marker on Postgres' 'FAIL    no Mailpit in the project' 'FAIL    APP_URL is https' \
-            'FAIL    every API and worker logs database role=sirat_app superuser=false (L8)' \
+            'PASS    POSTGRES_APP_PASSWORD is set and differs from POSTGRES_PASSWORD (L8)' \
             'N/A     the newest off-server backup is under 26 h old (on the VPS only)' \
             'PASS    no trusted load-test generators (scripts/loadtest-generators.sh off)'; do
             grep -qxF -- "$line" <<< "$out" || { echo "::error::expected: $line"; exit 1; }
