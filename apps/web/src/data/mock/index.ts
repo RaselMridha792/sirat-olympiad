@@ -1,5 +1,13 @@
 import {
   ADMIN_AUDIT_EXPORT,
+  CATEGORIES,
+  dammDigit,
+  maskParticipantId,
+  DEFAULT_VIDEO_CRITERIA,
+  type AdminDiscountCode,
+  type AdminRound,
+  type AdminCertificateRow,
+  type JuryEntryRow,
   BD_DISTRICTS,
   type AdminAnnouncement,
   type AdminTaskReviewRow,
@@ -9,6 +17,7 @@ import {
   type AdminLeaderboardRow,
   BOOK_COVER_LIMITS,
   type AdminBookInfo,
+  type AdminDemoStatus,
   type AdminBookOrderRow,
   type AdminPaymentDetail,
   type AdminPaymentRow,
@@ -18,11 +27,14 @@ import {
   type MyBookOrderView,
   type AdminUserDetail,
   type AdminUserRow,
+  type AdmitCard,
+  type AmbassadorLeaderboard,
   type AmbassadorOverview,
   type AnnouncementItem,
   type AdminAttemptDetail,
   type AdminAttemptRow,
   type AdminExamLeaderboard,
+  type AdminExamPreview,
   type AdminExamView,
   type ExamEvent,
   type ExamResultsStatus,
@@ -36,6 +48,7 @@ import {
   type StudentExamState,
   type StudentProfile,
 } from '@sirat/shared';
+import { mockDiscountCode, mockDiscountCodes, mockDiscountCodeUses } from './discount-codes.ts';
 import type { MockState } from '../mode';
 import type { DataSource } from '../source';
 import {
@@ -59,6 +72,8 @@ import { emptyPage, matches, paginate } from './paging.ts';
  */
 export const MOCK_SOURCE_MARKER = 'SIRAT_MOCK_DATA_SOURCE';
 const SLOW_MS = 2000;
+/** A valid participant ID for the mock student (the real one is drawn by the database). */
+const MOCK_PARTICIPANT_ID = `ON4821093755${dammDigit('4821093755')}`;
 
 const gradeOf = (id: string | null) => GRADE_LEVELS.find((g) => g.id === id) ?? null;
 
@@ -320,6 +335,7 @@ export function createMockSource(state: MockState | null): DataSource {
                 ? {
                     registered: true as const,
                     registeredAt: w.me.payment.paidAt ?? w.me.createdAt,
+                    participantId: MOCK_PARTICIPANT_ID,
                     category: w.me.category,
                     gradeLevel: gradeOf(w.me.gradeLevelId)?.label ?? null,
                     payment: { ...w.me.payment },
@@ -497,6 +513,48 @@ export function createMockSource(state: MockState | null): DataSource {
           () => emptyPage<AnnouncementItem>(query),
         ),
 
+      getMyRound: () =>
+        run(
+          () => {
+            const w = getWorld();
+            const r = w.rounds.find((x) => x.id === w.currentRoundId) ?? w.rounds[0];
+            return r
+              ? {
+                  round: {
+                    id: r.id,
+                    name: r.name,
+                    type: r.type,
+                    sortOrder: r.sortOrder,
+                    opensAt: r.opensAt,
+                    closesAt: r.closesAt,
+                  },
+                  entryStatus: 'pending' as const,
+                  videoUrl: null,
+                  videoSubmittedAt: null,
+                }
+              : null;
+          },
+          () => null,
+        ),
+
+      listMyCertificates: () =>
+        run(
+          () => {
+            const w = getWorld();
+            return w.rounds.slice(0, 2).map((r, i) => ({
+              id: `ct-me-${i}`,
+              type: i === 0 ? ('participation' as const) : ('promotion' as const),
+              round: { id: r.id, name: r.name },
+              serial: `SLO-2026-${String(120 + i).padStart(6, '0')}`,
+              verificationCode: i === 0 ? '3FA9C1D27B10' : '9E04B2C6A1F3',
+              nameOnCertificate: w.me.name,
+              issuedAt: r.closesAt ?? '2026-11-20T06:00:00.000Z',
+              revoked: false,
+            }));
+          },
+          () => [],
+        ),
+
       getMyTeam: () =>
         run(
           () => {
@@ -530,6 +588,7 @@ export function createMockSource(state: MockState | null): DataSource {
             const next = RANKS.find((r) => r.minPoints > points) ?? null;
             return {
               promoCode: mine?.promoCode ?? null,
+              participantIdMasked: maskParticipantId(MOCK_PARTICIPANT_ID),
               approvedAt: mine?.approvedAt ?? null,
               referralCount: mine?.referralCount ?? 0,
               points,
@@ -557,6 +616,7 @@ export function createMockSource(state: MockState | null): DataSource {
           },
           (): AmbassadorOverview => ({
             promoCode: null,
+            participantIdMasked: null,
             approvedAt: null,
             referralCount: 0,
             points: 0,
@@ -568,6 +628,79 @@ export function createMockSource(state: MockState | null): DataSource {
             team: null,
             tasks: [],
             recentReferrals: [],
+          }),
+        ),
+
+      // The demo student's own admit card, as GET /admit-card answers it; ?mock=empty is a student who has not paid.
+      getAdmitCard: () =>
+        run(
+          (): AdmitCard | null => {
+            const w = getWorld();
+            if (!w.me.payment) return null;
+            const now = new Date(w.now).toISOString();
+            const next =
+              w.exams
+                .filter((e) => e.status === 'published' && e.roundId !== null && e.windowEnd > now)
+                .sort((a, b) => a.windowStart.localeCompare(b.windowStart))[0] ?? null;
+            return {
+              participantId: MOCK_PARTICIPANT_ID,
+              participantIdMasked: maskParticipantId(MOCK_PARTICIPANT_ID),
+              mode: 'online',
+              name: w.me.name,
+              category: w.me.category,
+              gradeLevel: gradeOf(w.me.gradeLevelId)?.label ?? null,
+              fee: {
+                amountMinor: w.me.payment.amountMinor,
+                currency: w.me.payment.currency,
+                paidAt: w.me.payment.paidAt,
+              },
+              registeredAt: w.me.payment.paidAt ?? w.me.createdAt,
+              exam: next && {
+                examId: next.id,
+                title: next.title,
+                windowStart: next.windowStart,
+                windowEnd: next.windowEnd,
+                durationMinutes: next.durationMinutes,
+                roundName: w.rounds.find((r) => r.id === next.roundId)?.name ?? null,
+              },
+            };
+          },
+          (): AdmitCard | null => null,
+        ),
+
+      // The mock ambassadors by points (equal points share a place), as the API ranks them.
+      getAmbassadorLeaderboard: (query) =>
+        run(
+          (): AmbassadorLeaderboard => {
+            const w = getWorld();
+            const sorted = [...w.ambassadors]
+              .filter((a) => a.approvedAt !== null)
+              .sort((a, b) => b.points - a.points || a.user.name.localeCompare(b.user.name));
+            const ranked = sorted.map((a) => ({
+              rank: sorted.findIndex((o) => o.points === a.points) + 1,
+              name: a.user.name,
+              institution: a.user.institution,
+              points: a.points,
+              tier: RANKS.filter((r) => r.minPoints <= a.points).at(-1)?.name ?? null,
+              isMe: a.user.id === w.me.id,
+            }));
+            const mine = ranked.find((r) => r.isMe);
+            return {
+              items: ranked.slice((query.page - 1) * query.pageSize, query.page * query.pageSize),
+              page: query.page,
+              pageSize: query.pageSize,
+              total: ranked.length,
+              me: mine ? { rank: mine.rank, points: mine.points } : null,
+              asOf: new Date(w.now).toISOString(),
+            };
+          },
+          (): AmbassadorLeaderboard => ({
+            items: [],
+            page: query.page,
+            pageSize: query.pageSize,
+            total: 0,
+            me: null,
+            asOf: new Date().toISOString(),
           }),
         ),
 
@@ -839,6 +972,31 @@ export function createMockSource(state: MockState | null): DataSource {
                 createdAt: e.createdAt,
                 updatedAt: e.createdAt,
               })),
+              keyCorrections: [],
+            };
+          },
+          () => null,
+        ),
+
+      getExamPreview: (id) =>
+        run(
+          (): AdminExamPreview | null => {
+            const e = getWorld().exams.find((x) => x.id === id);
+            if (!e) return null;
+            // The mock draws nothing: the active questions in their stored order, options as written.
+            const questions = e.questions.filter((q) => q.isActive).slice(0, e.questionsPerAttempt);
+            return {
+              examId: e.id,
+              title: e.title,
+              status: e.status,
+              durationMinutes: e.durationMinutes,
+              questionsPerAttempt: e.questionsPerAttempt,
+              violationWarnings: EXAM_VIOLATION_WARNINGS,
+              questions: questions.map((q) => ({
+                text: q.text,
+                options: q.options.map((o) => o.text),
+              })),
+              correct: questions.map((q) => q.options.findIndex((o) => o.key === q.correctKey)),
             };
           },
           () => null,
@@ -867,6 +1025,10 @@ export function createMockSource(state: MockState | null): DataSource {
               publishedAt: e.resultsPublishedAt,
               canBuild: open,
               canPublish: open && snapshot,
+              keyCorrectedAt: null,
+              rescorePending: 0,
+              snapshotStale: false,
+              lastCorrection: null,
             };
           },
           () => null,
@@ -898,6 +1060,134 @@ export function createMockSource(state: MockState | null): DataSource {
           () => null,
         ),
 
+      getRoundJury: (id) =>
+        run(
+          () => {
+            const w = getWorld();
+            const round = w.rounds.find((r) => r.id === id && r.type === 'video');
+            if (!round) return null;
+            const judges = w.users.filter((u) => u.role === 'jury').slice(0, 3);
+            return {
+              round: { id: round.id, name: round.name, demo: false },
+              assignments: judges.slice(0, 2).flatMap((u, i) =>
+                (i === 0 ? CATEGORIES : (['activist'] as const)).map((category) => ({
+                  id: `ja-${u.id}-${category}`,
+                  judge: { userId: u.id, name: u.name, email: u.email },
+                  category,
+                  createdAt: round.opensAt ?? '2026-10-01T00:00:00.000Z',
+                })),
+              ),
+              candidates: judges.map((u) => ({ userId: u.id, name: u.name, email: u.email })),
+            };
+          },
+          () => null,
+        ),
+
+      listJuryRounds: () =>
+        run(
+          () =>
+            getWorld()
+              .rounds.filter((r) => r.type === 'video')
+              .map((r) => ({
+                id: r.id,
+                name: r.name,
+                closesAt: r.closesAt,
+                scoringOpen: true,
+                criteria: DEFAULT_VIDEO_CRITERIA.map((c) => ({ ...c })),
+                categories: [...CATEGORIES],
+                pending: 12,
+                evaluated: 5,
+              })),
+          () => [],
+        ),
+
+      listJuryEntries: (query) =>
+        run(
+          () => {
+            const scored = query.status === 'evaluated';
+            const rows = Array.from({ length: scored ? 5 : 12 }, (_, i) => ({
+              entryId: `00000000-0000-7000-8000-${String(i + (scored ? 100 : 0)).padStart(12, '0')}`,
+              code: `E-${(0x3fa9c1d2 + i * 7919 + (scored ? 99 : 0)).toString(16).toUpperCase().slice(-8)}`,
+              category: CATEGORIES[i % CATEGORIES.length]!,
+              videoUrl: `https://youtu.be/mock${i}`,
+              videoSubmittedAt: `2026-11-1${i % 9}T08:00:00.000Z`,
+              myScore: scored
+                ? {
+                    criteria: Object.fromEntries(
+                      DEFAULT_VIDEO_CRITERIA.map((c) => [c.key, 6 + (i % 4)]),
+                    ),
+                    total: (6 + (i % 4)) * 10,
+                    comment: i === 0 ? 'Clear message, good sound.' : null,
+                    scoredAt: '2026-11-20T10:00:00.000Z',
+                  }
+                : null,
+            }));
+            return paginate(rows, query);
+          },
+          () => emptyPage<JuryEntryRow>(query),
+        ),
+
+      listCertificates: (query) =>
+        run(
+          () => {
+            const w = getWorld();
+            const rows: AdminCertificateRow[] = w.users
+              .filter((u) => u.role === 'student')
+              .slice(0, 30)
+              .map((u, i) => ({
+                id: `ct-${i}`,
+                user: { userId: u.id, name: u.name, email: u.email },
+                type: i < 24 ? 'participation' : i < 29 ? 'promotion' : 'winner',
+                round: { id: w.rounds[i < 24 ? 0 : 1]!.id, name: w.rounds[i < 24 ? 0 : 1]!.name },
+                serial: `SLO-2026-${String(i + 1).padStart(6, '0')}`,
+                nameOnCertificate: u.name,
+                issuedAt: '2026-11-20T06:00:00.000Z',
+                revokedAt: i === 3 ? '2026-11-21T06:00:00.000Z' : null,
+                revokeReason: i === 3 ? 'Issued by mistake' : null,
+                updatedAt: '2026-11-20T06:00:00.000Z',
+                demo: false,
+              }));
+            return paginate(rows, query);
+          },
+          () => emptyPage<AdminCertificateRow>(query),
+        ),
+
+      listRounds: () =>
+        run(
+          () =>
+            getWorld().rounds.map((r, i): AdminRound => {
+              const at = r.opensAt ?? '2026-10-01T00:00:00.000Z';
+              return {
+                ...r,
+                criteria: r.type === 'video' ? DEFAULT_VIDEO_CRITERIA.map((c) => ({ ...c })) : null,
+                scored: false,
+                entries: {
+                  pending: i === 1 ? 180 : 0,
+                  submitted: i === 1 ? 64 : 0,
+                  evaluated: 0,
+                  promoted: i === 0 ? 246 : 0,
+                  eliminated: i === 0 ? 1240 : 0,
+                },
+                promotions:
+                  i === 0
+                    ? CATEGORIES.map((category, k) => ({
+                        id: `pr-${k}`,
+                        category,
+                        toRoundId: 'rd-2',
+                        topN: 80,
+                        promoted: k === 1 ? 86 : 80,
+                        eliminated: 400 + k * 20,
+                        createdAt: r.closesAt ?? at,
+                      }))
+                    : [],
+                demo: false,
+                createdAt: at,
+                updatedAt: at,
+              };
+            }),
+          () => [],
+        ),
+
       listTeams: (query) =>
         run(
           () => {
@@ -908,6 +1198,7 @@ export function createMockSource(state: MockState | null): DataSource {
               owner: { userId: a.user.id, name: a.user.name },
               open: true,
               memberCount: i === 0 ? w.team.memberCount : 3 + (i % 5),
+              demo: false,
               createdAt: a.user.createdAt,
               updatedAt: a.user.createdAt,
             }));
@@ -932,6 +1223,7 @@ export function createMockSource(state: MockState | null): DataSource {
               owner: { userId: a.user.id, name: a.user.name },
               open: true,
               memberCount: members.length,
+              demo: false,
               createdAt: a.user.createdAt,
               updatedAt: a.user.createdAt,
               members: members.map((u) => ({
@@ -976,6 +1268,7 @@ export function createMockSource(state: MockState | null): DataSource {
                     approved: status === 'approved' ? 5 : 1,
                     rejected: status === 'rejected' ? 1 : 0,
                   },
+                  demo: false,
                 }),
               );
             return paginate(rows, query);
@@ -998,6 +1291,7 @@ export function createMockSource(state: MockState | null): DataSource {
                   proof:
                     'Held the session with 32 students. Attendance photo: https://example.org/photo',
                   submittedAt: t.submittedAt ?? t.createdAt,
+                  demo: false,
                 })),
               );
             return paginate(rows, query);
@@ -1027,6 +1321,8 @@ export function createMockSource(state: MockState | null): DataSource {
                     matches(a.user.email, query.q) ||
                     matches(a.promoCode, query.q),
                 )
+                // `sort=points`: the most points first (a stable sort keeps the world's order otherwise).
+                .sort((a, b) => (query.sort === 'points' ? b.points - a.points : 0))
                 .map((a) => ({
                   userId: a.user.id,
                   name: a.user.name,
@@ -1037,6 +1333,7 @@ export function createMockSource(state: MockState | null): DataSource {
                   referralCount: a.referralCount,
                   points: a.points,
                   rankName: RANKS.filter((r) => r.minPoints <= a.points).at(-1)?.name ?? null,
+                  demo: false,
                 })),
               query,
             ),
@@ -1134,6 +1431,40 @@ export function createMockSource(state: MockState | null): DataSource {
         run(
           () => MOCK_SETTINGS.map((s) => ({ ...s })),
           () => MOCK_SETTINGS.map((s) => ({ ...s })),
+        ),
+
+      listDiscountCodes: (query) =>
+        run(
+          () => mockDiscountCodes(query),
+          () => emptyPage<AdminDiscountCode>(query),
+        ),
+
+      getDiscountCode: (id) =>
+        run(
+          () => mockDiscountCode(id),
+          () => null,
+        ),
+
+      listDiscountCodeUses: (id, query) =>
+        run(
+          () => mockDiscountCodeUses(id, query),
+          () => null,
+        ),
+
+      getDemoStatus: () =>
+        run(
+          (): AdminDemoStatus => ({
+            allowed: true,
+            batch: null,
+            progress: null,
+            lastOutcome: null,
+          }),
+          (): AdminDemoStatus => ({
+            allowed: false,
+            batch: null,
+            progress: null,
+            lastOutcome: null,
+          }),
         ),
 
       getBook: () =>

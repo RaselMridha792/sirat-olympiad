@@ -17,7 +17,9 @@ export type LaunchTable = Readonly<Record<string, LaunchState>>;
 
 export const LAUNCH = {
   '/dashboard': 'live',
+  '/dashboard/admit-card': 'live',
   '/dashboard/ambassador': 'live',
+  '/dashboard/ambassador/leaderboard': 'live',
   '/dashboard/announcements': 'live',
   '/dashboard/book': 'live',
   '/dashboard/exam': 'live',
@@ -36,12 +38,20 @@ export const LAUNCH = {
   '/admin/exams': 'live',
   '/admin/exams/[id]': 'live',
   '/admin/exams/[id]/edit': 'live',
+  '/admin/exams/[id]/preview': 'live',
   '/admin/exams/new': 'live',
   '/admin/leaderboard': 'live',
+  '/admin/discount-codes': 'live',
   '/admin/payments': 'live',
+  '/admin/security': 'live',
   '/admin/settings': 'live',
   '/admin/tasks': 'live',
   '/admin/teams': 'live',
+  '/admin/rounds': 'live',
+  '/admin/jury': 'live',
+  '/dashboard/round': 'live',
+  '/dashboard/certificates': 'live',
+  '/admin/certificates': 'live',
   '/admin/users': 'live',
 } as const satisfies LaunchTable;
 

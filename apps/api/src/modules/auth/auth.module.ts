@@ -15,6 +15,15 @@ import { LoginLimiter } from './login-limiter';
 import { PasswordService } from './password.service';
 import { SessionCookies } from './session-cookies';
 import { SessionService } from './session.service';
+import { TwoFactorChallenges } from './two-factor/two-factor-challenges';
+import { TwoFactorRequirement } from './two-factor/two-factor-requirement';
+import { TwoFactorConfig } from './two-factor/two-factor.config';
+import {
+  TwoFactorAdminController,
+  TwoFactorController,
+  TwoFactorRequirementController,
+} from './two-factor/two-factor.controller';
+import { TwoFactorService } from './two-factor/two-factor.service';
 
 /**
  * Auth (A2). So far: access tokens (verified by the global AuthGuard, registered in AppModule), argon2id passwords,
@@ -34,7 +43,12 @@ import { SessionService } from './session.service';
         ),
     }),
   ],
-  controllers: [AuthController],
+  controllers: [
+    AuthController,
+    TwoFactorController,
+    TwoFactorAdminController,
+    TwoFactorRequirementController,
+  ],
   providers: [
     AccessTokenService,
     PasswordService,
@@ -42,6 +56,10 @@ import { SessionService } from './session.service';
     SessionCookies,
     AuthService,
     EmailTokenService,
+    TwoFactorConfig,
+    TwoFactorRequirement,
+    TwoFactorChallenges,
+    TwoFactorService,
     {
       provide: EmailSendLimiter,
       inject: [REDIS_CACHE, ConfigService],
@@ -73,6 +91,13 @@ import { SessionService } from './session.service';
         }),
     },
   ],
-  exports: [AccessTokenService, PasswordService, SessionService],
+  // TwoFactorConfig and TwoFactorRequirement: the global AuthGuard (AppModule) enforces 2FA with them.
+  exports: [
+    AccessTokenService,
+    PasswordService,
+    SessionService,
+    TwoFactorConfig,
+    TwoFactorRequirement,
+  ],
 })
 export class AuthModule {}

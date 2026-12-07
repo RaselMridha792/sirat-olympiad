@@ -15,7 +15,7 @@ export DCD="docker compose -p sirat --env-file .env -f infra/docker-compose.yml 
 ```bash
 cp .env.example .env                    # fill real local passwords; never commit
 cp apps/api/.env.example apps/api/.env  # host-side dev env (same POSTGRES_PASSWORD and POSTGRES_APP_PASSWORD)
-openssl rand -base64 48                 # paste a fresh output into JWT_ACCESS_SECRET of each file (blank in the examples)
+openssl rand -hex 48                    # paste a fresh output into JWT_ACCESS_SECRET of each file (blank in the examples)
 pnpm install
 pnpm --filter @sirat/shared build
 pnpm db:generate
@@ -35,6 +35,11 @@ pnpm --filter @sirat/api test:int                       # DB + Redis integration
 $DCD up -d --build                                      # full stack; http://127.0.0.1:8080 and /api/ready
 $DCD up -d --build --no-deps migrate api worker web nginx   # the shared stack (lead's rule): rebuild only the app services
 ```
+
+**The pre-push hook (every clone, once):** `git config core.hooksPath scripts/git-hooks`.
+- `scripts/git-hooks/pre-push` refuses a push whose commits descend from the old history's first commit (`7587f2f`) or touch `reference/`. The repository is public, and both must never reach it (DECISIONS 2026-11-08). A push to the private archive (its exact URLs) passes, since it holds both by design.
+- CI runs the same check on every pull request.
+- To check by hand before a push: `git merge-base --is-ancestor 7587f2f HEAD && echo STOP-old-history || echo ok`.
 
 **nginx after pulling the TLS change once (L3):**
 - An nginx container created before the folder mount (single-file mounts, the image's default command) keeps running, but it cannot start again. At the next Docker Desktop or PC restart, or after `$DCD restart nginx`, it crash-loops with `open() "/etc/nginx/sirat/cloudflare-realip.conf" failed`.
@@ -62,7 +67,16 @@ $DCD up -d --build --no-deps migrate api worker web nginx   # the shared stack (
 
 Signing secret: the API refuses to start (in every `NODE_ENV`) when `JWT_ACCESS_SECRET` is blank, shorter than 32 characters, too repetitive, or contains a placeholder word such as `fake`, `example` or `change me`. The error names the rule, never the value. Use a separate value per environment and never reuse the dev value on the VPS.
 
-Fixtures: 3 verified students with paid registrations, `student1@fixtures.invalid` … `student3@fixtures.invalid`, password = your `FIXTURE_PASSWORD` in `apps/api/.env`. They refuse to run unless `NODE_ENV` is development/test, the confirmation is set for that run, the URL is local with no `host`/`hostaddr` parameter, and the connected Postgres server carries `sirat.environment=development` (only the dev override sets it; after pulling this change once, recreate the dev Postgres with `$DCD up -d postgres`, data is kept). PowerShell: `$env:ALLOW_DEV_FIXTURES='yes-this-is-not-production'; pnpm --filter @sirat/api db:fixtures:dev`. Each student has a distinct phone (`01700000001`…`01700000003`) and a paid 400 BDT payment that went initiated → pending → paid, like a real one.
+**The two-factor key (admin 2FA, DECISIONS "Admin two-factor login"):**
+- **The stack:** every worktree's root `.env` needs `TOTP_ENCRYPTION_KEY`, since the stack's api runs with `NODE_ENV=production` and refuses to start without it. Add it once without printing it: `printf 'TOTP_ENCRYPTION_KEY=%s\n' "$(openssl rand -hex 32)" >> .env`.
+- **Host-side `pnpm dev:api`:** the same line in `apps/api/.env` turns 2FA on for that API. Without it 2FA is off there: nothing is enforced, and the 2FA routes answer 503 (development only).
+- **Enrolments follow the key:** it decrypts the stored secrets. An admin who enrolled under one key gets no code accepted under another (a recovery code or `admin:2fa-reset` still works, §22). So dev enrolments must be redone after a stack turn from a worktree with a different key, unless every worktree uses the same value.
+- **Tests:** the integration tests ignore the key in `apps/api/.env` (`test/load-env.ts`). Only the 2FA suites set their own throwaway key; every other suite runs with 2FA off.
+- **Admins on the stack:** with the key set, an admin from `admin:create` logs in but gets 403 `TWO_FACTOR_REQUIRED` on the admin pages until they enrol on `/admin/security` (§22).
+- **The e2e scripts' admins:** run `E2E_ADMIN_EMAIL=... E2E_ADMIN_PASSWORD=... pnpm --filter @sirat/web e2e:2fa-enrol` once for each admin or manager they sign in with. It enrols the account through the API and keeps its secret in `apps/web/.e2e-totp.json` (git-ignored, mode 600, never printed). The scripts then pass the code step by themselves (`scripts/lib/totp.mjs`).
+- **The 2FA browser test:** `E2E_2FA_EMAIL=... E2E_2FA_PASSWORD=... pnpm --filter @sirat/web e2e:2fa`, with a throwaway admin that has no 2FA. It covers enrolment, the code step, a recovery code, a refresh and turning it off, and leaves the account as it found it.
+
+Fixtures: 3 verified students with paid registrations, `student1@fixtures.invalid` … `student3@fixtures.invalid`. They log in with email + participant ID, like every student (no password): `ON 9999 9999 012`, `ON 9999 9999 020` and `ON 9999 9999 036` (fixed, dev and test databases only; a real ID is random). They refuse to run unless `NODE_ENV` is development/test, the confirmation is set for that run, the URL is local with no `host`/`hostaddr` parameter, and the connected Postgres server carries `sirat.environment=development` (only the dev override sets it; after pulling this change once, recreate the dev Postgres with `$DCD up -d postgres`, data is kept). PowerShell: `$env:ALLOW_DEV_FIXTURES='yes-this-is-not-production'; pnpm --filter @sirat/api db:fixtures:dev`. Each student has a distinct phone (`01700000001`…`01700000003`) and a paid 400 BDT payment that went initiated → pending → paid, like a real one.
 
 ### Payments migration on an old dev database (once)
 
@@ -87,7 +101,7 @@ Page checks and e2e (`apps/web/scripts`; Node and a local Chrome or Edge, no oth
 - **The launch table** (`apps/web/src/data/launch.ts`) decides which dashboard pages are live:
   - `check:prod` fails a `live` page that shows the error state, a `soon` page without "coming soon", and any page without a row. Every new page needs a row.
   - In development, `?mock=launch` shows the `soon` pages as production would.
-- `check:leak` (dev server) and `check:prod` / `check:api-down` (`next start` with `API_INTERNAL_URL`): set `CHECK_STUDENT_EMAIL`/`CHECK_STUDENT_PASSWORD` (a fixture student) and `CHECK_ADMIN_EMAIL`/`CHECK_ADMIN_PASSWORD`; `check:leak` also needs `CHECK_AMBASSADOR_EMAIL`/`CHECK_AMBASSADOR_PASSWORD` (a fixture student an admin approved as an ambassador, only in a throwaway database: CI approves `student2@fixtures.invalid` through the API). CI runs all three (job "Dashboard pages").
+- `check:leak` (dev server) and `check:prod` / `check:api-down` (`next start` with `API_INTERNAL_URL`): set `CHECK_STUDENT_EMAIL`/`CHECK_STUDENT_ID` (a fixture student and its participant ID, e.g. `ON99999999012`) and `CHECK_ADMIN_EMAIL`/`CHECK_ADMIN_PASSWORD`; `check:leak` also needs `CHECK_AMBASSADOR_EMAIL`/`CHECK_AMBASSADOR_ID` (a fixture student an admin approved as an ambassador, only in a throwaway database: CI approves `student2@fixtures.invalid` through the API). CI runs all three (job "Dashboard pages").
 - `pnpm --filter @sirat/web e2e [http://127.0.0.1:8080]` runs against the whole local stack with `E2E_STUDENT_PASSWORD` (the fixture password) and optionally `E2E_ADMIN_EMAIL`/`E2E_ADMIN_PASSWORD`; it reads the reset email from Mailpit. The local stack (project `sirat`, same ports) is shared between sessions: announce `up -d --build`, smoke tests and e2e runs before starting and when done. The reset case sets the student's password to the same value again and ends that student's sessions. It refuses a base URL or `MAILPIT_URL` that is not 127.0.0.1, localhost or ::1.
 - `pnpm --filter @sirat/web e2e:exam [http://127.0.0.1:8080]` (exam room): needs `E2E_STUDENT_PASSWORD` and an admin (`E2E_ADMIN_EMAIL`/`E2E_ADMIN_PASSWORD`). The admin publishes a 15-minute exam for all categories through the API (`E2E exam <time>`; it stays published, closed after its 15-minute window, because an exam is archived only after its results are published); a fixture student takes it in the browser up to the 6th violation, and every response, the HTML and localStorage are searched for explanations, correct keys, scores and question ids. Same stack rules as `e2e`; loopback URLs only.
 - `pnpm --filter @sirat/web e2e:exam-admin [http://127.0.0.1:8080]` (exam authoring, E5b): needs an admin (`E2E_ADMIN_EMAIL`/`E2E_ADMIN_PASSWORD`). In the browser: the settings form's own checks, a draft, questions through the dialog (checks, add, edit, delete), markup shown as plain text, a refused and then a successful publish, no delete once published (the API refuses one too), a published edit that becomes version 2, a refused unpublish, a published exam's settings (frozen fields, a later close with a reason), a stale save refused, a random-draw exam's retire (down to the minimum, kept in the history), an archive; the settings page must carry no question or answer key. It leaves two published exams (`E2E authoring <time>`, open for about 90 minutes; `E2E authoring pool <time>`, opening tomorrow) and one archived draft. Same stack rules as `e2e`; loopback URLs only.
@@ -144,9 +158,10 @@ scripts/deploy.sh --first         # once, on a fresh host, with the clone at the
 - **A deploy:**
   1. **Preflight:**
      - a lock (`/var/lib/sirat/deploy.lock`; the monitor holds back `/fail` meanwhile); not root; `.env` mode 600; a clean tree;
-     - nothing exported that compose would take over the files (`POSTGRES_*`, `DIRECT_URL`, `SIRAT_TAG`, `COMPOSE_*`; `DATABASE_URL` too, which compose no longer reads since L8);
-     - free disk; the commit on `origin/main` with a passed CI run; no exam window open within 30 minutes either side;
+     - nothing exported that compose would take over the files (`DATABASE_URL`, `DIRECT_URL`, `POSTGRES_*`, `SIRAT_TAG`, `COMPOSE_*`);
+     - free disk; the commit on `origin/main` with a passed CI run; no exam window open within 30 minutes either side (demo exams never count);
      - the data services running and healthy, no development marker on Postgres, and the data services exactly as this commit's compose file describes them. Otherwise it stops with "data-service change pending: apply it as its own step": a deploy never starts or recreates a data service.
+     - **Applying a data-service change** (its own step, outside an exam window): `git checkout --detach <sha>`, then `$DC up -d --no-deps --no-build --wait --timeout 60 <service>` recreates only that service and keeps its volume; then `scripts/deploy.sh <sha>`. For `postgres` that means a few seconds without the database, so requests that need it fail meanwhile (with registration open, maintenance on first: section 4). Run on a throwaway local project (2026-11-09): recreated, healthy, data kept, and the config hash then matches. Not yet run on the VPS.
   2. Builds `sirat-{migrate,api,worker,web}:<sha>` while the live release serves.
   3. When the release adds migrations, a backup first (`sudo -n systemctl start sirat-backup.service`). A failed backup stops the deploy before migrate.
   4. `run --rm --no-deps migrate`. It must print `config seed done`; otherwise the deploy stops and the live API keeps serving ("Migration failed" below, or "The runtime role step failed" when the last line starts with `runtime role:`).
@@ -320,14 +335,15 @@ Credentials are read inside the postgres container; nothing secret is typed on t
 
 ## 6. Rebuild on a fresh VPS (< 1 hour)
 
-`scripts/bootstrap.sh` (L12), as root on a fresh Ubuntu 24.04 host. It is idempotent: every step looks first, and a run with nothing left to do prints `0 change(s) made`. Run it again after each owner step below.
+`scripts/bootstrap.sh` (L12), as root on a fresh Ubuntu 24.04 or 26.04 host. It is idempotent: every step looks first, and a run with nothing left to do prints `0 change(s) made`. Run it again after each owner step below.
 
 ```bash
 # On the new host, as root (copy the script over, or take it from any checkout).
 bash bootstrap.sh --dry-run --authorized-keys keys.pub   # what it would change; changes nothing
 bash bootstrap.sh --authorized-keys keys.pub             # keys.pub: the owner's and one backup person's public keys
 # It ends with what is left for the owner:
-#   - deploy's public key on GitHub as a READ-ONLY deploy key; run bootstrap again (it clones /srv/sirat)
+#   - nothing for the clone: the repository is public and bootstrap clones /srv/sirat over https
+#     (with an SSH BOOTSTRAP_REPO_URL: deploy's public key on GitHub as a READ-ONLY deploy key, then bootstrap again)
 #   - the values in /srv/sirat/.env, .env.deploy (the GitHub token), .env.monitor (the heartbeat URL) and
 #     /etc/sirat/backup.env (section 5); run bootstrap again (it enables the backup timers once the remote is set)
 #   - the provider's firewall panel: only 22, 80 and 443
@@ -342,10 +358,10 @@ scripts/prelaunch-check.sh
   - Docker from Docker's own apt repository;
   - UTC with chrony (the monitor's 02:00 UTC digest is 08:00 Asia/Dhaka);
   - swap and `vm.overcommit_memory=1`; security updates without automatic reboot;
-  - the `deploy` user, in the docker group, with SSH keys only. Root and password logins go off only once deploy has keys (no lockout), and `sshd -t` checks the change first;
+  - the `deploy` user, in the docker group, with SSH keys only. Root and password logins go off only once deploy has keys (no lockout), and `sshd -t` checks the change first. The drop-in is `00-sirat.conf`, read before a cloud image's `50-cloud-init.conf` (sshd keeps the first value it reads). Every run checks with `sshd -T` that passwords, root and keyboard-interactive logins are really off; if an earlier file overrides them, it removes its drop-in, reloads ssh and stops;
   - UFW for the host, plus `sirat-docker-user.service`: Docker's published ports bypass UFW, so from outside only 80 and 443 may reach a container;
   - fail2ban for SSH;
-  - the clone in `/srv/sirat` through a read-only deploy key, with GitHub's host key pinned;
+  - the clone in `/srv/sirat` over https (the repository is public, DECISIONS 2026-11-08). GitHub's host key stays pinned for an SSH `BOOTSTRAP_REPO_URL`, which uses a read-only deploy key;
   - `/var/lib/sirat`;
   - `.env`, `.env.deploy`, `.env.monitor` and `/etc/sirat/backup.env` from their examples, mode 600, never overwritten;
   - the four backup units;
@@ -376,7 +392,31 @@ scripts/prelaunch-check.sh
 | `certificate` | the origin certificate ends within 14 days | section 3 of LAUNCH-PLAN / the TLS steps in this runbook |
 | `backup_age` | no off-server backup in 26 h (critical) | `journalctl -u sirat-backup.service -n 50` (section 5) |
 | `time_sync` | the clock is not synchronised | `timedatectl`; `systemctl restart systemd-timesyncd` |
+| `trusted_generators` | load-test generators may set any client address: an `infra/nginx/loadtest-realip*.conf` exists (a warning); past the earliest `# expires` line, or without a readable one, it is critical (`scripts/loadtest-generators-left.sh` prints the minutes left) | no load test running: `scripts/loadtest-generators.sh off` (after a staging window: `sudo scripts/load-staging.sh close`); `scripts/loadtest-generators.sh status` shows it |
+| `quote_misses` | one IP asked the registration quote about 50 or more codes that do not work within an hour: someone guessing discount codes (the value is the misses) | §27 |
+| `login_failures` | failed logins across all accounts: 2,000 or more in one minute, or 1,000 or more different emails failing within 10 minutes (a guessing spray; the value is the emails) | the paragraph on `login.spray` below |
 | `monitor` (heartbeat only) | ops-check could not run | the api container: `$DC ps api`, `$DC logs --tail=50 api` |
+
+**The exam window, step by step** (E6; the load test behind it: `loadtests/README.md`):
+- **The day before:** `/admin/exams/<id>` shows the exam published, with the right window, duration and question count, and `scripts/monitor.sh --dry-run` shows no critical check. From then on no deploy, no `.env` change and no restart of api or worker until the window plus its grace is over (CLAUDE.md DON'T 12).
+- **During the window:** the ops alerts (`workers`, `queue_backlog`, `failed_jobs`, `api_p95`, `http_5xx`) are the watch list. Checkpoints go to the cache Redis only, so Postgres stays quiet while students write; a busy Postgres in the middle of an exam means something else is writing. Two numbers should stay at 0 (the sweep finalizes the first every minute, and the worker scores the second within seconds):
+
+  ```bash
+  $DC exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+  -- attempts still open more than 2 minutes after their time and grace: the sweep is not running
+  SELECT count(*) FROM attempts a JOIN exams e ON e.id = a.exam_id
+  WHERE a.status = 'in_progress' AND a.ends_at + e.grace_seconds * interval '1 second' < now() - interval '2 minutes';
+  -- submissions not scored after 5 minutes: the scoring jobs are not running
+  SELECT count(*) FROM attempts WHERE status = 'submitted' AND submitted_at < now() - interval '5 minutes';
+  SQL
+  ```
+
+  Either above 0: `$DC ps worker`, `$DC logs --since 10m worker | grep -E 'exam sweep|score'`, then `$DC up -d --no-deps --no-build worker` (the worker only; students keep writing, since the API holds the checkpoints and takes the submits). The sweep and the scoring are idempotent: once the worker is back, it catches up by itself.
+- **An outage during the window** (students could not reach the site): extend the window, while it is still open, on the exam's edit page (`windowEnd` later, with a reason; audited). Attempts already started keep their end time; only students who have not started yet gain the time. Tell the owner.
+- **After the window:** within a minute of `window_end` plus the grace the sweep has submitted every open attempt from its last checkpoint (`server_checkpoint`), or as empty when there was none (`server_empty`). Then `/admin/exams/<id>` → Results: every attempt scored → Build → check the leaderboard → Publish. The database refuses results before the window and grace are over for everyone. Unpublish takes them back down if something is wrong.
+- **A student says "my answers are gone":** the attempt's own submission is the record (`/admin/exams/<id>` → attempts: the end reason, submit time, violation count, events and, once scored, the score). The browser keeps its copy and retries a failed submit with the same request id until a receipt arrives, so a lost submit shows as `server_checkpoint` with the last checkpoint's answers, never as nothing.
+
+- **A wrong answer key** (found after students took the exam; E7b): if the results are published, unpublish them first. On `/admin/exams/<id>`, "Correct the key" on that question: choose the right option and write the reason (kept in the history). The question itself does not change. The results panel then shows the attempts waiting for their re-scoring (a job, usually seconds; the minute sweep catches up after 2 minutes if the job was lost), then how many scores changed and that the snapshot is stale: build it again, check the leaderboard, publish. Build and Publish refuse until then (`rescore_pending`, `snapshot_stale`). A failed re-scoring shows in `failed_jobs` (job `rescore-exam`): `$DC logs --since 10m worker | grep -E 'rescore|exam sweep'`. A wrong correction is undone by another correction back to the old key.
 
 **Site slow:** `docker stats` (CPU/RAM) → PgBouncer waiting clients (`SHOW POOLS;`) → slow queries (log > 500 ms) → queue depth/failed jobs (BullMQ) → API p95 in monitoring → consider `--scale api=N`, then tell the owner.
 **Site down:** `$DC ps` → Nginx logs → `df -h` (disk full?) → Postgres/Redis health → restart failing service → if data loss suspected, restore plan (section 5).
@@ -385,8 +425,8 @@ scripts/prelaunch-check.sh
 **Students wait on "Signing you in again…" and the API log shows 503s on `/api/auth/refresh`:** the database was too slow for a session renewal to commit within `REFRESH_ROTATION_BUDGET_MS` (8 s), or its 5 s `lock_timeout` cut a wait. Each renewal was rolled back: nobody is logged out, the old cookies still work, and the browsers retry with a growing pause. Look at database load and connections; do not raise the budget during an exam (at most 10 s, and only with `$DC up -d api`).
 
 **Dashboards show the error page (not the login page):** the web cannot read the session: `GET /api/auth/me` timed out (5 s), was rate limited or the API is down. The web log has one `ServerApiError` line per failure (class and status only). Check `/api/ready` and the API's 429s. A 429 behind this page always comes from the API, because the web asks `/auth/me` server-side, not through nginx: either the user's own limit on `/auth/me` (`API_LIMIT_PER_USER_PER_MINUTE`, 120 per route) or, for a cookie that does not verify, the client IP's 600.
-**Clients get 429:** a JSON body with code `TOO_MANY_REQUESTS` and `Retry-After: 1` comes from nginx `limit_req`; a JSON body from the API (`ThrottlerException`) comes from a signed-in user's own limit (120 per route), the per-IP default for anonymous requests (600) or a route tier (forgot-password 120, resend/reset/verify 300, refresh 3,000). Many nginx 429s for one school or mobile operator come from its per-IP zones (`auth` 20 r/s, `api` 30 r/s; DECISIONS "Per-user API limits"). If a whole school is limited by the API, check that real client IPs are restored (section 10).
-**"Security alert" email or `security.login.*` audit rows:** `login.account_limit` means one account failed 50 times within an hour (only IPs that failed are refused; the student can still log in from another network or reset the password); `login.distributed` means failures on one account from more than 20 IPs within an hour (nothing is blocked). Look the account id up in `audit_logs`; if it repeats across many accounts, consider Cloudflare Turnstile on login (DECISIONS). Alert emails pause 10 minutes per kind and stop at the hourly cap of their category; the audit log has every event.
+**Clients get 429:** a JSON body with code `TOO_MANY_REQUESTS` and `Retry-After: 1` comes from nginx `limit_req`; a JSON body from the API (`ThrottlerException`) comes from a signed-in user's own limit (120 per route), the per-IP default for anonymous requests (600) or a route tier (forgot-password 120, resend/reset/verify 300, refresh 15,000). Many nginx 429s for one school or mobile operator come from its per-client zones (`auth` 100 r/s, burst 1,000; `api` 200 r/s, burst 2,000; per IPv4 address or IPv6 /64; DECISIONS "Real IPs and shared IPs"). If a whole school is limited by the API, check that real client IPs are restored (section 10).
+**"Security alert" email or `security.login.*` audit rows:** `login.account_limit` means one account failed 50 times within an hour (only IPs that failed are refused; the student can still log in from another network or reset the password); `login.distributed` means failures on one account from more than 20 IPs within an hour (nothing is blocked). `login.failure_burst` (2,000 or more failed logins in one minute, all accounts) and `login.spray` (1,000 or more different emails failing within 10 minutes) are about all accounts at once: someone may be guessing participant IDs across many emails. Nothing is blocked by them. Check `audit_logs` for `security.login.*` rows and their IPs. If a few IPs carry it, block them at the firewall or Cloudflare. If it is spread wide, consider Cloudflare Turnstile on login (DECISIONS); on an exam morning, first make sure it is not just the crowd (the thresholds leave about five times the normal failures). Look the account id up in `audit_logs`; if it repeats across many accounts, consider Cloudflare Turnstile on login (DECISIONS). Alert emails pause 10 minutes per kind and stop at the hourly cap of their category; the audit log has every event.
 
 **Alert emails (L10):**
 - **Categories:** every alert has one category, and its subject names it: `[Sirat] Security alert:` (logins), `[Sirat] Payments alert:` (`payments.*`), `[Sirat] Ops alert:` (`ops.*`: backups, server checks, the drill).
@@ -422,7 +462,7 @@ Client: — · PayStation support: — · Email provider: Amazon SES (AWS accoun
   - a restore drill on another machine;
   - k6 with simulated shared IPs;
   - the live merchant and one real payment.
-- **Thu 12, the release candidate:** `scripts/prelaunch-check.sh` with every line PASS (registration still closed) and the MANUAL lines done. It is the last day for non-critical deploys.
+- **Thu 12, the release candidate:** `scripts/prelaunch-check.sh` with every line PASS (registration still closed) and the MANUAL lines done; demo data removed and `DEMO_DATA_ALLOWED` off (§25). It is the last day for non-critical deploys.
 - **Fri 13:** the freeze, from 00:00 (48 h). Rehearse the kill switches in order, each checked through the internal listener:
   1. `registration_open=false`;
   2. maintenance on (section 4);
@@ -435,7 +475,9 @@ Client: — · PayStation support: — · Email provider: Amazon SES (AWS accoun
 - [ ] `scripts/prelaunch-check.sh` on the VPS (`--registration closed` until opening, `open` after): every line PASS, never a value printed. It checks:
   - only nginx publishes ports;
   - `.env` mode 600, `APP_URL` https, `COOKIE_SECURE` not false;
-  - the runtime role (not the database owner); no development marker; no Mailpit;
+  - the runtime role (not the database owner), and each API and worker's boot line `database role=sirat_app superuser=false` (it FAILs until L8); no development marker; no Mailpit;
+
+    If that boot-line check FAILs after L8, the line may simply be gone: Docker rotates a container's log by size (`max-size 50m`, 5 files), so a long-running replica can lose its boot line. Check with `$DC logs api worker 2>&1 | grep -c 'database role='`. If a replica has no line, restart one replica at a time (`docker restart <container>`, one only while the others serve) and run the check again. A line that says another role or `superuser=true` is a real failure: the app is not on `sirat_app`.
   - every app container on the recorded release; migrations up to date; the worker healthy;
   - each API's PayStation boot line (live, the client's account and prefix, https callback and IPN);
   - no fixture users, no test invoices, no published exam, the fee 40000, `registration_open` as intended;
@@ -453,8 +495,9 @@ Client: — · PayStation support: — · Email provider: Amazon SES (AWS accoun
 See `RULEBOOK.md` section 13: load test at 1.5–2× peak, backup + restore drill, 48 h code freeze, patches before freeze, monitoring + fake alert, Cloudflare verified, email deliverability, real small PayStation payment, rollback rehearsed, owner watching dashboards.
 
 Also before launch:
-- [ ] The API connects to Postgres with a **non-superuser runtime role** (OPEN-QUESTIONS #27); the bootstrap superuser is used only for migrations, backup and restore. Check: `$DC logs api worker | grep "database role="` shows only `role=sirat_app superuser=false` (production refuses to boot as a superuser).
+- [ ] The API connects to Postgres with a **non-superuser runtime role** (OPEN-QUESTIONS #27); the bootstrap superuser is used only for migrations, backup and restore. `prelaunch-check.sh` reads it from every API and worker's newest boot line; `$DC logs api worker | grep "database role="` shows only `role=sirat_app superuser=false`.
 - [ ] PayStation sandbox checklist done (`docs/paystation/SANDBOX-CHECKLIST.md`) and the accepted `trx_status` values confirmed.
+- [ ] The sandbox test rows of 2026-11-01 are gone from the VPS (`docs/paystation/SANDBOX-E2E.md`: account label `rasel-sandbox-vps`, `TV…` invoices, `TEST SBX` users). The production database was started again from an empty volume at the launch deploy, which the owner confirmed then. `SELECT gateway_account, count(*) FROM payments GROUP BY 1` must list the live account only.
 - [ ] `PAYSTATION_ENV=live` on the VPS, and the boot log's PayStation line matches the client account: `$DC logs api | grep "PayStation env="` shows `env=live`, the live host, the client's account label and invoice prefix, and the production callback and IPN URLs. It never shows any part of the merchant id or password. A `payments are DISABLED` WARN, or a `payments.disabled_in_production` alert, means PAYSTATION_ENV is blank: no registration can be paid.
 - [ ] The free book: an admin has set the real title and uploaded the cover (`/admin/book`), before registration opens.
 - [ ] `paystation:selfcheck` on the VPS ends with `initiate: created` and exits 0. It leaves one unpaid 10 BDT `X…` invoice in the client's panel. The command: `$DC run --rm --no-deps -T api node dist/cli/paystation-selfcheck.js`; locally `pnpm --filter @sirat/api paystation:selfcheck`.
@@ -464,7 +507,7 @@ Also before launch:
 - [ ] Email: SES set up as in section 12 (domain verified with DKIM, MAIL FROM, DMARC, production access granted), `EMAIL_PROVIDER=ses` with the IAM user's keys, `EMAIL_FROM` on the verified domain, one real test email received, and `$DC ps worker` healthy.
 - [ ] `SECURITY_ALERT_EMAIL` is an inbox someone reads during exams, and `APP_URL` is the public web origin (email links).
 - [ ] The first admin exists (section 13): one account per person, never shared, its password only in that person's password manager.
-- [ ] The VPS `.env` has its own `JWT_ACCESS_SECRET` (`openssl rand -base64 48`) and no `COOKIE_SECURE=false` (the API refuses it with `NODE_ENV=production`).
+- [ ] The VPS `.env` has its own `JWT_ACCESS_SECRET` (`openssl rand -hex 48`) and no `COOKIE_SECURE=false` (the API refuses it with `NODE_ENV=production`).
 
 ## 10. Cloudflare real-IP list (refresh every few months and before each exam)
 
@@ -478,6 +521,17 @@ The container mounts the whole `infra/nginx` folder, so it sees the new file at 
 ```
 The script refuses (exit non-zero, live file untouched) when a download fails, returns anything that is not a CIDR, or has fewer than 10 IPv4 / 5 IPv6 ranges. Never edit `infra/nginx/cloudflare-realip.conf` by hand and never paste the old one-liner: it wrote an empty list when the download failed, which made every student behind a Cloudflare edge share one rate-limit bucket.
 After go-live, confirm in the nginx access log that client addresses are real users, not Cloudflare edges. If Cloudflare reaches the origin over IPv6 while the compose network has none, Docker replaces the source address and real-IP restore cannot work: keep the origin A-record-only.
+
+**Load-test generators (k6 on the VPS, L4).** nginx takes `CF-Connecting-IP` from Cloudflare only. For a k6 run it can also take it from up to four generator machines, for a few hours:
+```bash
+scripts/loadtest-generators.sh on 198.51.100.7,198.51.100.8 --hours 3  # IPv4 addresses the generators connect from, at most 4, 1 to 12 hours (default 2)
+scripts/loadtest-generators.sh status                                  # on/off, the addresses, the expiry (EXPIRED: turn it off)
+scripts/loadtest-generators.sh off                                     # right after the run; idempotent
+```
+- Each generator connects straight to the server on 443, with SNI and Host set to the public host (k6 `hosts` maps the domain to the server's address), and sends `CF-Connecting-IP: <simulated client address>`.
+- Each change runs `nginx -t` before the reload, and a failure puts the previous state back (exit 1).
+- Each change returns once nginx's new workers run (`applied`). Old workers keep their open keep-alive connections, and with them the old trust, until those close: stop k6 before `off`.
+- Nothing turns it off at the expiry, so run `off`. The file is `infra/nginx/loadtest-realip.local.conf` (git-ignored); while it exists, `deploy.sh` still sees a clean clone.
 
 ## 11. Payments: the review list, refunds and manual reconciliation (PayStation has no refund API)
 
@@ -517,6 +571,11 @@ After go-live, confirm in the nginx access log that client addresses are real us
 - If the lifetime differs, set the setting to it in `/admin/settings` (it is audited). Never set it shorter than the lifetime (D3).
 - A payment finished just before the limit is not lost: the IPN, the callback or reconciliation within the 48 h late watch still marks it paid (`late_success`).
 
+**What the sandbox showed** (`docs/paystation/SANDBOX-E2E.md`, 2026-11-01):
+- A cancel on the checkout sends the student back with `status=Canceled`, but v1 keeps saying `processing`. The payment stays pending: the page shows "Waiting for your payment" with Continue the payment. It becomes `expired` at the first reconciliation after the time limit, then stays in the 48 h late watch.
+- A replayed callback changes nothing.
+- On an account without an IPN (Rasel's pre-KYC sandbox panel has no IPN field), a payment whose browser never comes back is settled only by reconciliation (every few minutes) or an admin re-check.
+
 **Changing the fee or the registration window:** `PUT /admin/settings/:key` with the value the form showed as `expected` (409 if someone changed it meanwhile); the fee needs a reason. Payments already started keep their amount.
 
 ## 12. Email (Amazon SES)
@@ -526,7 +585,18 @@ The `worker` service sends; the API only queues. Locally every email goes to Mai
 **One-time setup** (AWS console, one region close to the users, e.g. `ap-south-1`):
 1. SES → Identities → create a **domain** identity for the sending domain with **Easy DKIM**; add the DKIM CNAMEs in Cloudflare (DNS only, not proxied) and wait for "Verified".
 2. Set a **custom MAIL FROM** subdomain (e.g. `mail.<domain>`) and add its MX and SPF TXT records. Add a **DMARC** TXT record on `_dmarc.<domain>` (start with `p=none; rua=mailto:...`, tighten later).
-3. Request **production access** (new accounts are in the sandbox: verified recipients only, low quota).
+3. Request **production access** (SES → Account dashboard → Request production access). New accounts are in the sandbox: they send only to verified addresses, with a low quota, so students' verification and participant-ID emails do not arrive. **This is an AWS review that can take up to about 24 hours**, and AWS may ask questions first: request it early (days before registration opens), not on launch day.
+
+   **Until Cloudflare: the same records in Hostinger** (the domain's DNS is at Hostinger today: hPanel → Domains → the domain → **DNS / Nameservers → DNS records** → Add record). hPanel takes the **name relative to the zone**: for a sending domain `sirat.raselmridha.com` in the zone `raselmridha.com`, a record SES shows as `x._domainkey.sirat.raselmridha.com` is entered with the name `x._domainkey.sirat`. Leave the TTL at its default.
+
+   | SES asks for | Type | Name in hPanel (zone `raselmridha.com`, sending domain `sirat.raselmridha.com`) | Value |
+   |---|---|---|---|
+   | Easy DKIM (3 records) | CNAME | `<token>._domainkey.sirat` | `<token>.dkim.amazonses.com` (as SES shows it) |
+   | MAIL FROM | MX | `mail.sirat` | `feedback-smtp.<region>.amazonses.com`, priority 10 |
+   | MAIL FROM (SPF) | TXT | `mail.sirat` | `v=spf1 include:amazonses.com ~all` |
+   | DMARC | TXT | `_dmarc.sirat` | `v=DMARC1; p=none; rua=mailto:<a mailbox you read>` |
+
+   Hostinger does not proxy, so nothing is to switch off as with Cloudflare. Check from any machine with `nslookup -type=TXT _dmarc.sirat.raselmridha.com` (and `-type=CNAME` for a DKIM name), then wait for "Verified" in SES. When the domain later moves to Cloudflare, the same records move with it (DNS only).
 4. IAM → create a user with no console access and only this policy, then an access key for it:
 
 ```json
@@ -697,3 +767,246 @@ SQL
 - **"This team is not taking new members":** the team lead is no longer an approved ambassador (revoked or blocked). The members keep the team; there is no dissolve or hand-over in v1.
 - **The lead cannot leave** their own team (by design). A member leaves from the team page.
 - **An unsuitable team name:** an admin renames it on `/admin/teams` with a reason (audited `team.renamed`; the audit row keeps the reason, not the names).
+
+## 19. Load test on the VPS (staging, `scripts/load-staging.sh`)
+
+The steps and the k6 commands: `loadtests/README.md`, "On the VPS". The rules around them:
+
+- **When:** staging shares the server's CPU, memory and disk with the live stack, which keeps running.
+  - Before launch: freely.
+  - After launch: only with Rasel's OK; never during a registration peak or within an exam window; `scripts/load-staging.sh down` right after the run.
+  - `up` prints the host's load average and free memory first, so whoever runs it sees what is live.
+- **What it is:** project `sirat-staging`, built from the deployed release's images (no build; only payments' fake PayStation is built, with `--registration`).
+  - its own volumes and throwaway settings in `/var/lib/sirat/staging` (mode 700);
+  - Postgres with the test marker, so the load fixtures accept only this server;
+  - payments off, or on the fake;
+  - emails to nowhere.
+
+  It never reads the clone's `.env` and never touches project `sirat`.
+- **The firewall:** nginx's staging port (8088) is dropped from outside by the DOCKER-USER guard. `scripts/load-staging.sh window --ips <ip>,<ip> --minutes N`, as root, lets at most 4 single public addresses in. It runs in the foreground, and the allow-list closes:
+  - on Ctrl-C;
+  - when the session is lost;
+  - on any error;
+  - when the minutes are over;
+  - and by a systemd timer if the script itself is killed.
+
+  It also switches A2's trusted generators on, and off again when it closes. `scripts/load-staging.sh status` (as root) must say `allow-list: closed` afterwards. When in doubt, `scripts/load-staging.sh close` (as root; it is safe to repeat).
+- **Root, from the provider's console:** `window`, `close` and the firewall part of `status` run as root in Hostinger's browser console. Root has no SSH login (bootstrap, #70), and deploy's only sudo rule is the backup unit. **Never add a sudo rule for `load-staging.sh`:** the clone is deploy-writable, so deploy could edit the script and run anything as root. Everything else runs as deploy.
+- **Every k6 run ends with the trusted generators off.** The window does it when it closes; a run without the window ends with `scripts/loadtest-generators.sh off`, and `scripts/loadtest-generators.sh status` must say off. Nothing removes their file at its expiry: the monitor alerts (`trusted_generators`, section 7) and `prelaunch-check.sh` fails while one is left.
+- **After the run:**
+  1. `scripts/load-staging.sh report <examId>`;
+  2. the numbers into DECISIONS;
+  3. `scripts/load-staging.sh down` (refused while the window's timer is active), which removes the stack, its volumes and its settings;
+  4. `scripts/prelaunch-check.sh` again: the real-IP lines must show Cloudflare addresses once the trusted generators are off.
+- **CI** runs the script on faked commands (`scripts/test/load-staging.test.sh`): the window opens only for the listed addresses, with its timer, and closes on a signal, on an error and by `close`; a dry run changes nothing; no secret is printed.
+- **A rehearsal against real Docker,** on a PC with the release's images: `SIRAT_TAG=<tag> [PARTS="exam registration"] bash scripts/test/run-load-staging-rehearsal.sh`. It runs up, exam, k6 inside, the report and down, then the registration staging with payments' fake, on 127.0.0.1:18088. It leaves nothing behind. The window is not part of it (no DOCKER-USER chain there).
+
+## 20. Rounds and promotion (core C6a)
+
+- **Where:** `/admin/rounds` (admins only). Round 1 is the quiz; add Round 2 (video, with its window) and the final after it, in order. Times are Bangladesh time.
+- **Before promoting from Round 1:**
+  - The Round 1 exam of the category (or the one for all categories) has its results **published** (exam's results panel).
+  - Exactly one published Round 1 exam covers each category: archive a test or replaced exam first (else "More than one published Round 1 exam…").
+  - Round 2 exists.
+- **Promote, one category at a time:**
+  1. "Promote", choose the category and N, then "Preview": the counts, the tie count (students tied with the last place also go through) and the last place.
+  2. Type the number that will go through, then "Promote now".
+  3. It cannot be undone, and each category is promoted from a round once (audited `round.promoted`, counts only).
+- **"Someone changed this in the meantime":** the results were re-published or a score changed after the preview. Preview again.
+- **A student who already had an entry in the next round** keeps it as it was (its video and score, `promotion_run_id` empty) and still counts in the run's "went through" number. A promotion never overwrites an entry.
+- **From the video round:** after its close and once every sent video has a jury score (C6b). Students without a video are eliminated.
+- **Check the counts** (no names):
+
+```bash
+$DC exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+select r.sort_order, r.name, e.status, count(*) from round_entries e join rounds r on r.id = e.round_id group by 1, 2, 3 order by 1, 3;
+select r.name as from_round, p.category, p.top_n, p.promoted_count, p.eliminated_count, p.created_at from promotion_runs p join rounds r on r.id = p.from_round_id order by p.created_at;
+SQL
+```
+
+## 21. Video round and jury (core C6b)
+
+- **Students** send their video link on "My round" (`/dashboard/round`) while the video round is open: an https link to YouTube or Google Drive only. They can change it until the close; after the close it stays.
+- **Judges** are jury-role accounts (created like the other staff accounts). On `/admin/rounds`, an admin opens the video round's "Jury" dialog, picks a judge and ticks the categories. Removing a judge (for example a wrong or compromised account) keeps their scores in the history but takes them out of every entry's score at once; an entry with no other score is "to score" again.
+- **Scoring starts when the round closes.** A judge sees "To score" and "Scored" on `/admin/jury`, with entry numbers only (no names). Every criterion gets 0–10; the total is out of 100. Scoring an entry again adds a new score: the judge's latest one counts, and the entry's score is the average of the judges' latest totals.
+- **Before promoting from the video round** (§20), every sent video needs at least one score ("Some sent videos have no jury score yet"). Once a category is promoted, its entries take no more scores.
+- **"Link not allowed"** on the jury page means the stored link is not on the allow-list. The server refuses such links, so this should not happen; report it rather than opening the link.
+- **Check the progress** (counts only, no names):
+
+```bash
+$DC exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+select r.name, e.status, count(*), count(e.video_url) as with_video from round_entries e join rounds r on r.id = e.round_id where r.type = 'video' group by 1, 2 order by 1, 2;
+select r.name, a.category, count(distinct a.judge_id) as judges from jury_assignments a join rounds r on r.id = a.round_id group by 1, 2 order by 1, 2;
+SQL
+```
+
+## 21b. A student or ambassador cannot log in (participant-ID login)
+
+Students and ambassadors log in with email + the participant ID on their admit card; they have no password (DECISIONS 2026-11-11).
+- **Lost the ID:** "Forgot your participant ID?" on the login page (or "forgot password") mails it to the registered address. It needs the email they registered with; one email per minute, five per hour per address. Until SES is set up the email lands in Mailpit (section 12).
+- **"Email or participant ID is incorrect":** check the email they registered with (the admin students list) and that they type the ID from their own card. A wrong check digit is caught as a typo before anything is counted.
+- **"Too many attempts":** the lock is per account and network; it runs out by itself (15 minutes, doubling on repeats up to 4 hours). From another network the student can log in at once.
+- **A leaked or shared card:** an admin re-issues the ID (payments' P1b), which ends the student's sessions and emails the new ID.
+
+## 22. Admin two-factor login: enrolment and a lost authenticator
+
+Admins and managers sign in with a password and a 6-digit code from an authenticator app (DECISIONS "Admin two-factor login"; 06-API "Two-factor login"). Production requires `TOTP_ENCRYPTION_KEY` in `.env`; the api logs `two-factor=on` at boot.
+
+- **The key** decrypts every stored secret. Keep a copy with the other server secrets; the database backup does not contain it. A restore onto a new server needs the same key. Without it every enrolled admin needs the CLI reset below.
+- **Enrolment** on `/admin/security`, where an admin or manager without a proved code is sent from every admin page while the requirement names their role (the API answers the others 403 `TWO_FACTOR_REQUIRED`; the requirement: below):
+  1. The password, then the QR code: scan it in the authenticator app, or type the key shown under it.
+  2. The app's first 6-digit code turns it on. Every other session of the admin ends.
+  3. 10 recovery codes are shown once: store them offline (print or write them down).
+
+  The same page makes new recovery codes and turns 2FA off (for a new phone). Through the API: `POST /api/auth/2fa/setup {password}`, then `POST /api/auth/2fa/enable {code}`.
+- **Rotating the key:** set `TOTP_ENCRYPTION_KEY_PREVIOUS` to the old value and `TOTP_ENCRYPTION_KEY` to a new one, then recreate api. Each secret is re-sealed with the new key at its owner's next right code. Remove the previous key only once every enrolled admin has signed in since.
+
+**Lost authenticator, recovery codes at hand:** sign in with a recovery code at the code step. Each code works once, and an alert email goes to the operator. Then turn 2FA off (`POST /api/auth/2fa/disable {password, recoveryCode}`) and enrol the new phone, or ask for new codes.
+
+**Lost authenticator, no recovery codes:** another admin, signed in with 2FA, resets it. `POST /api/admin/users/<user id>/2fa/reset {reason, code}`, where `code` is the acting admin's OWN current code. The target's sessions end; they log in with the password alone and must enrol again before any admin page opens. 5 resets an hour per admin. Audit `auth.2fa_reset` (with the reason) and the alert `security.two_factor.reset`.
+
+**Break-glass, no other admin reachable** (needs the database and both Redis; never the TOTP key; prints the user id only):
+
+```bash
+# VPS: a one-off container from the api image (works even while the api replicas are down). -T: no prompt.
+$DC run --rm --no-deps -T api node dist/cli/admin-2fa-reset.js --email ops@example.org --reason "Lost phone, ticket 12"
+#   2FA reset: <id>
+
+# Check the audit and alert rows
+$DC exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+select created_at, action, actor_id, entity_id, meta from audit_logs
+where action in ('auth.2fa_reset', 'security.two_factor.reset') order by created_at desc limit 5;
+SQL
+
+# Local (uses apps/api/.env)
+pnpm --filter @sirat/api admin:2fa-reset --email ops@example.org --reason "Lost phone"
+```
+
+- **Exit codes:** 0 reset; 1 refused (no such account, or no two-factor login: nothing changed) or the database or Redis unreachable; 2 usage.
+- **The known gap:** an access token already issued stays valid until it expires. After any reset the old session keeps admin access for at most `JWT_ACCESS_TTL_SECONDS` (15 min), and refreshing fails at once. If the device was stolen, also change the password: a reset alone leaves the password valid.
+
+**The requirement: switching it off for testing, and back on** (DECISIONS "The admin 2FA requirement is a setting"). The setting `two_factor_required_roles` says which of admin and manager must prove the code before the admin pages open; the default is both.
+
+- **What switching changes:** only whether an admin or manager session without the code may open the admin pages. Enrolments, secrets, recovery codes and sessions stay. An enrolled admin or manager still enters the code at every sign-in; an admin who has not enrolled signs in with the password alone. Each API replica follows within 5 s, the web's pages within about 35 s (its `/auth/me` cache); nobody is logged out.
+- **On the admin panel:** `/admin/security`, card "Two-factor requirement" (admins whose session proved the code): tick admins and/or managers, give a reason and your current code, Save. Through the API: `PUT /api/admin/security/two-factor-requirement {roles, expected, reason, code}`. 5 changes an hour per admin.
+- **Break-glass** (the database and both Redis; never the TOTP key; prints only the new set):
+
+```bash
+# Off, for testing before go-live
+$DC run --rm --no-deps -T api node dist/cli/admin-2fa-requirement.js --roles "" --reason "Testing before go-live"
+#   two-factor requirement: none
+# Back on, before launch
+$DC run --rm --no-deps -T api node dist/cli/admin-2fa-requirement.js --roles "admin,manager" --reason "Go-live"
+#   two-factor requirement: admin,manager
+
+# Check the audit and alert rows
+$DC exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+select created_at, action, actor_id, meta from audit_logs
+where action in ('security.two_factor_requirement_changed', 'security.two_factor.requirement_changed')
+order by created_at desc limit 5;
+SQL
+
+# Local (uses apps/api/.env)
+pnpm --filter @sirat/api admin:2fa-requirement --roles "admin,manager" --reason "Go-live"
+```
+
+- **Exit codes:** 0 done; 1 refused or the database or Redis unreachable; 2 usage (an unknown role: nothing changed).
+- **While it is off, `scripts/prelaunch-check.sh` FAILs** on `admin 2FA is required for admin and manager (settings two_factor_required_roles)`. Switch it back on before the go/no-go. Every change raises the security alert `two_factor.requirement_changed` (from → to; the reason stays in the audit row).
+
+## 23. Certificates (core C6c-1)
+
+- **Issue** on `/admin/certificates`: choose the type and the round, then "Issue". The answer says how many qualify now; the worker issues them within seconds (refresh the list). Asking twice is safe: anyone who has one already is skipped.
+  - Participation: after Round 1's exam results are published (§20). Archive a replaced Round 1 exam first, or its students count too.
+  - Promotion: for a round after Round 1, once its entries exist (after the promotion into it).
+  - Winners: in the final round, the winners' emails (one per line) and a reason.
+- **"The background queue does not answer"**: the queue Redis is down or slow (§7). Nothing was issued; ask again when it is back. A job that failed three times is kept 7 days, and `ops-check` reports it (queue `certificates`).
+- **Two certificates drawing the same check code** (48 random bits, so rare) fails the whole issue run on the unique code; the job tries again by itself (3 tries) and draws new codes, so nothing is half-issued. Only three failures in a row show in `ops-check`.
+- **Revoke** a wrong certificate on `/admin/certificates` with a reason. It stops checking online at once; it is never deleted, and the same student cannot get the same one again (one per type and round).
+- **The public check** is `/verify/<code>`, printed on the certificate. It shows only the name and the award; a revoked or unknown code shows "No valid certificate". One network can check 30 times a minute.
+- **The PDF** is not built yet (C6c-2, after the owner approves the library): students see "comes soon".
+- **Check the counts** (no names):
+
+```bash
+$DC exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+select r.name, c.type, count(*) filter (where c.revoked_at is null) as valid, count(c.revoked_at) as revoked from certificates c join rounds r on r.id = c.round_id group by 1, 2 order by 1, 2;
+SQL
+```
+
+## 24. The public site: changing a fact (draft, 2026-11-03; multi-page 2026-11-08)
+
+The homepage (`/`, `/en`) and About (`/about`, `/en/about`) are static pages built from files, so a change needs a release (they are not admin settings). The fee and whether registration is open are the exception: they come from the admin's registration settings, and the pages pick them up within 60 s.
+
+| To change | Where | Note |
+|---|---|---|
+| The name or the season line | `apps/web/src/content/site.ts` (`name.bn`, `name.en`, `season`) | Every public page, the page titles and the legal texts read it |
+| The honorific | `apps/web/src/i18n/messages/home.ts` (`brand.honorific`, bn and en) | ﷺ now; the plain forms are "(সা.)" and "(pbuh)" |
+| Dates, the knockout method, the qualifiers, the social links | `apps/web/src/content/home.ts` | Dates are Dhaka calendar days; `null` means "to be announced" |
+| The prize counts per group and the total value | `content/home.ts` `prizes` (`poolTaka: null` hides the total) | The old site's figures, to confirm |
+| The pages in the header menu and the footer | `apps/web/src/content/site.ts` (`MENU_PAGES`) | A page there needs its route under `app/(marketing)/` and `en/` |
+| The album link | `content/home.ts` `albumUrl` | Empty hides the button; only an `https://` link is shown |
+| Offline centres | `content/home.ts` `offline: true` | Only once the client confirms them; the text is in `home.ts` |
+| The advisory board and the convenor team | `apps/web/src/content/about.ts` (`team.show`, the names and roles) | Both stay hidden while `show` is false or a list is empty |
+| The contact email | `content/site.ts` `email` | Also shown in the footer of every public page |
+| Removing the draft note and `noindex` | `content/site.ts` `placeholder: false` | Only with the client's final texts and facts in place |
+
+Check after the release: `/`, `/en`, `/about` and `/en/about` answer 200, and an old `/bn` link redirects to the same page.
+
+## 25. Demo data (load and remove before launch)
+
+Demo data fills the system with invented accounts, exams, results, announcements and payments, so the dashboards can be shown before launch (DECISIONS 2026-11-08 "Demo data"). Every demo account is on `@demo.sirat.invalid` (`student-001` … `student-300`, `ambassador-001` … `ambassador-015`, `jury-001`, `jury-002`); none is an admin or a manager; no email is ever sent to them.
+
+- **Switch it on** for the server only while it is wanted: `DEMO_DATA_ALLOWED=true` in `.env`, then restart the API and the worker (`$DC up -d --no-deps api worker`). Off, a load is refused; **a removal always works**.
+- **Load** on `/admin/settings` → "Demo data" → "Load demo data", with a reason. It needs an admin session that proved the two-factor code. The dialog shows the demo **jury** password **once**: write it down (it is stored only as a hash; to get a new one, remove and load again). Demo students and ambassadors have no password: they sign in with their email and participant ID, and once the load ends the card lists a few demo logins (one student per category, two ambassadors, the jury) to use in front of a client. It also says how many demo students have no registration: they show the unpaid states and cannot sign in. The CLI prints the same after a load. The job takes a few seconds; the card shows the steps and then the counts. On the server instead:
+
+```bash
+$DC exec -T api node dist/cli/demo.js load --reason "client demo"
+```
+
+- **Refused**:
+  - `demo_exists`: remove the batch first;
+  - `demo_busy`: a job runs, wait;
+  - `payments_live` (`PAYSTATION_ENV=live`) or `real_payments` (a paid live payment exists): demo data never goes beside real money;
+  - `real_rounds_present`: a real round after Round 1 exists. The demo brings its own Round 1, video round and final (sort orders 101–103) and loads only beside the real Round 1 alone;
+  - "The job queue is not answering": the queue Redis (§7); the batch becomes "failed": remove it, then load again.
+- **Stuck in "Loading" or "Removing"** (the API stopped between saving the batch and queuing the job, or the queue lost the job): after 15 minutes without a change the card says the job is treated as lost and offers "Remove demo data" (the CLI's `clear` accepts it too). Before that, both actions answer `demo_busy`: wait. No SQL by hand.
+- **Remove** on the same card ("Remove demo data", with a reason), or `$DC exec -T api node dist/cli/demo.js clear --reason "before launch"`. Everything a load made goes, also what demo accounts did afterwards (sign-ins, attempts, team joins). Real rows never go.
+- **"The removal was refused"**: real data uses demo data, and nothing was removed. The card (or the CLI) lists the kinds with counts, e.g. "real accounts referred by a demo ambassador". Remove or correct those real rows (they should not exist: the API refuses each of these mixes), then remove again. Never delete demo rows by hand: `demo_clear` is the only safe path, and the guards refuse a direct delete.
+- **While demo data is loaded** (core's guards): adding a round and promoting answer "Demo rounds exist. Remove the demo data first" (`demo_rounds_present`), and a certificate run on a demo round is refused (`demo_round`). That is expected: remove the demo data before the real season's rounds. Demo rows carry a "Demo" badge in the admin lists, and the public check of a demo certificate says it is not a real award.
+- **Before launch**: remove the demo data and set `DEMO_DATA_ALLOWED=false` (or delete the line). `scripts/prelaunch-check.sh` fails while either remains (§9).
+- **Check** (counts only):
+
+```bash
+$DC exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+select status, created_at, counts from demo_batches;
+select count(*) as demo_rows from demo_records;
+SQL
+```
+
+## 26. A leaked participant ID (payments P1b)
+
+With the participant-ID login (DECISIONS "The participant ID"), a student's ID together with their email opens the account. When an ID has leaked (a posted admit card, a screenshot in a group), replace it:
+
+1. Admin panel → **Users** → open the student → **Issue a new participant ID** → write the reason (10–200 characters, e.g. "admit card posted on Facebook") → **Issue the new ID**.
+2. The old ID stops working at once and every session of the student ends. Access tokens already issued run out with their TTL (`JWT_ACCESS_TTL_SECONDS`).
+3. The new ID goes only to the student's registered email. Nobody in the panel sees it. If the dialog says the email could not be queued, the student uses "forgot ID" on the login page.
+4. Tell the student to download the admit card again: the old one shows the old ID.
+5. The audit log has `payments.participant_id_reissued` with your reason and the number of sessions ended. It never holds the ID.
+
+Do not read an ID out over the phone or a chat. If the student cannot reach their email, correct the email first, then issue the new ID.
+
+## 27. Discount codes (payments D1)
+
+Admin panel → **Discount codes** (`/admin/discount-codes`; the API is `/api/admin/discount-codes`, 06-API). The registration form's promo field takes the code; **Apply** shows the price the start will charge.
+
+- **Make a code:** prefer **Generate** (`DC-` + 8 random characters) for any code that matters. A typed code like `SIRAT20` can be guessed through the public price check on the registration page. Keep typed codes for public offers you announce anyway.
+- **Limits:** total uses, a start and an end date, active. A checkout in progress holds a use until it expires (10 minutes), so a code "fills up" a little before the last payments arrive. A payment that arrives late on an expired checkout is honoured even past the limit.
+- **After the first paid use** the kind, the value and the linked ambassador cannot change: make a new code instead. Switch a used code off; it can never be deleted. An unused code can be deleted.
+- **Tracking:** each code's page lists the paid uses (name, participant ID, paid, discount, invoice) with totals. Every change is in the audit log (`discount_codes.created`, `.updated`, `.deleted`).
+- **The `quote_misses` alert:** one address tried 50 or more codes that do not work within an hour. Nothing is blocked beyond the per-IP throttle. Check the codes that are active now. Switch off any typed code that should not be public, and replace it with a generated one. If the alert repeats from a school network, it may be students trying codes they heard of: no action beyond that.
+- **Demo data:** demo codes are removed with the demo (RUNBOOK §25). A real code linked to a demo ambassador, or a real registration with a demo code, blocks the removal until the real row is changed.
+
+## 28. The admit card's official group links
+
+The admit card (`/dashboard/admit-card`) lists the official WhatsApp, Telegram, Facebook and YouTube groups. Each link stays hidden until it has a URL.
+- **To add one:** set its URL in `apps/web/src/content/groups.ts` (https only; anything else is dropped) and deploy the web. No API or database change.
+- **The participant ID on that page is the login secret.** If a student posts it, follow §26 (a leaked participant ID).

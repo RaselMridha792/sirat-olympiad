@@ -7,11 +7,12 @@ import { randomUUID } from 'node:crypto';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import { PaymentStatus, type PrismaClient } from '@prisma/client';
-import { EDUCATION_TYPES, REGISTRATION_MESSAGES } from '@sirat/shared';
+import { DEMO_EMAIL_DOMAIN, EDUCATION_TYPES, REGISTRATION_MESSAGES } from '@sirat/shared';
 import Redis from 'ioredis';
 import { seedConfig } from '../prisma/seed';
 import { RedisThrottlerStorage } from '../src/common/throttler/redis-throttler.storage';
-import { PasswordService } from '../src/modules/auth/password.service';
+import { ACCESS_COOKIE } from '../src/modules/auth/access-token.service';
+import { SessionService } from '../src/modules/auth/session.service';
 import { startFakePaystation, type FakePaystation } from './fake-paystation/fake-paystation';
 import {
   applyReferenceData,
@@ -28,7 +29,6 @@ let prisma: PrismaClient;
 let fake: FakePaystation;
 let redis: Redis;
 let gradeLevelId: string;
-const PASSWORD = 'Blue-river-moon-42';
 
 const run = randomUUID().slice(0, 4);
 let nextIp = 0;
@@ -93,7 +93,6 @@ const form = (over: Form = {}): Form => ({
   name: 'TEST Student',
   phone: testPhone(),
   email: email(),
-  password: PASSWORD,
   district: 'Dhaka',
   institution: 'Sirat Test School',
   educationType: EDUCATION_TYPES[0],
@@ -143,7 +142,7 @@ describe('POST /registrations/start', () => {
     const res = await start(body);
     expect(res.status).toBe(201);
     const out = await json(res);
-    expect(out).toMatchObject({ amountMinor: 40000, currency: 'BDT' });
+    expect(out).toMatchObject({ amountMinor: 40000, currency: 'BDT', gateway: 'fake' });
     expect(String(out.paymentUrl)).toContain(`${fake.url}/checkout/`);
     expect(String(out.invoiceNumber)).toMatch(/^T\d{6}[0-9A-Z]{10}$/);
 
@@ -161,8 +160,8 @@ describe('POST /registrations/start', () => {
       email: 'mixed.case@test.invalid',
       phone: '01900000001',
     });
-    expect(JSON.stringify(attempt)).not.toContain(PASSWORD);
-    expect((attempt.payload as Record<string, string>).passwordHash).toMatch(/^\$argon2id\$/);
+    // No password at registration (P2): the stored form has no hash at all.
+    expect(attempt.payload).not.toHaveProperty('passwordHash');
     expect(attempt.payments).toHaveLength(1);
     expect(attempt.payments[0]).toMatchObject({
       status: 'pending',
@@ -354,6 +353,40 @@ describe('POST /registrations/start', () => {
     expect(attempt.referredById).toBe(ambassador.id);
   });
 
+  it("a demo account's approved code is unknown: the same refusal, nothing stored, and its batch still clears", async () => {
+    const batch = await prisma.demoBatch.create({
+      data: { status: 'loaded', reason: 'Test batch' },
+    });
+    const demo = await makeUser(prisma, {
+      email: `amb-${randomUUID().slice(0, 8)}@${DEMO_EMAIL_DOMAIN}`,
+      demoBatchId: batch.id,
+    });
+    await prisma.ambassadorProfile.create({
+      data: { userId: demo.id, promoCode: 'DEMO-AMB-CODE', approvedAt: new Date() },
+    });
+    await prisma.demoRecord.create({
+      data: { batchId: batch.id, tableName: 'users', rowId: demo.id },
+    });
+    try {
+      const body = form({ promoCode: 'demo-amb-code' });
+      const res = await start(body);
+      expect(res.status).toBe(400);
+      expect(await json(res)).toMatchObject({ code: 'PROMO_INVALID' });
+      expect(
+        await prisma.pendingRegistration.count({
+          where: {
+            OR: [{ startRequestId: body.startRequestId as string }, { referredById: demo.id }],
+          },
+        }),
+      ).toBe(0);
+    } finally {
+      // demo_clear refuses (demo_clear_blocked) while a real form points at the demo account; one batch at a time.
+      const [row] = await prisma.$queryRaw<{ counts: Record<string, number> }[]>`
+        SELECT demo_clear(${batch.id}::uuid) AS counts`;
+      expect(row!.counts).toMatchObject({ users: 1, ambassador_profiles: 1 });
+    }
+  });
+
   it('an unknown class is refused', async () => {
     const res = await start(form({ gradeLevelId: randomUUID() }));
     expect(res.status).toBe(400);
@@ -431,7 +464,7 @@ describe("this browser's attempt: current, resume, retry, cancel", () => {
     expect(JSON.stringify(current)).not.toMatch(/@|Student|01[3-9]\d{8}/); // no personal data
     const resumed = await call('POST', '/registrations/current/resume', { cookie });
     expect(resumed.status).toBe(200);
-    expect(await json(resumed)).toEqual({ paymentUrl });
+    expect(await json(resumed)).toEqual({ paymentUrl, gateway: 'fake' });
     expect((await call('POST', '/registrations/current/retry', { cookie })).status).toBe(409);
   });
 
@@ -589,14 +622,10 @@ describe('shared IPs: a school lab or a mobile operator NAT starting together (l
 });
 
 describe('logged-in student: registration and own payments', () => {
-  let passwords: PasswordService;
-  beforeAll(() => {
-    passwords = app.get(PasswordService);
-  });
-
-  async function loginAs(userEmail: string) {
+  /** A real login, with email + participant ID as every student logs in (A2's participant-ID login). */
+  async function loginAs(userEmail: string, participantId: string) {
     const res = await call('POST', '/auth/login', {
-      body: { email: userEmail, password: PASSWORD },
+      body: { email: userEmail, participantId },
     });
     expect(res.status).toBe(204);
     return res.headers
@@ -608,18 +637,20 @@ describe('logged-in student: registration and own payments', () => {
   it('shows my registration and payment, lists only my payments, and hides others (404)', async () => {
     const me = await makeUser(prisma, {
       email: email(),
-      passwordHash: await passwords.hash(PASSWORD),
       gradeLevelId,
     });
     const paid = await makePaidPayment(prisma, me.id);
-    await prisma.registration.create({ data: { userId: me.id, paymentId: paid.id } });
+    const myRegistration = await prisma.registration.create({
+      data: { userId: me.id, paymentId: paid.id },
+    });
     const other = await makeUser(prisma);
     const othersPayment = await makePaidPayment(prisma, other.id);
 
-    const cookie = await loginAs(me.email);
+    const cookie = await loginAs(me.email, myRegistration.participantId);
     const reg = await json(await call('GET', '/registrations/me', { cookie }));
     expect(reg).toMatchObject({
       registered: true,
+      participantId: myRegistration.participantId,
       payment: {
         status: 'paid',
         amountMinor: 40000,
@@ -638,11 +669,12 @@ describe('logged-in student: registration and own payments', () => {
   });
 
   it('a student without a registration sees registered: false; without a session: 401', async () => {
-    const plain = await makeUser(prisma, {
-      email: email(),
-      passwordHash: await passwords.hash(PASSWORD),
-    });
-    const cookie = await loginAs(plain.email);
+    // Without a registration a student has no participant ID, so no login: a session is started directly.
+    const plain = await makeUser(prisma, { email: email() });
+    const issued = await app
+      .get(SessionService)
+      .start({ id: plain.id, role: plain.role }, { ip: '203.0.113.9', userAgent: 'jest' });
+    const cookie = `${ACCESS_COOKIE}=${issued.accessToken}`;
     expect(await json(await call('GET', '/registrations/me', { cookie }))).toEqual({
       registered: false,
     });

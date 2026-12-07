@@ -1,5 +1,6 @@
 import {
   EMPTY_STATE,
+  OPS_CHECKS,
   REMINDER_MS,
   decideAlerts,
   evaluate,
@@ -29,6 +30,7 @@ const host = (over: Partial<HostFacts> = {}): HostFacts => ({
   certificateDaysLeft: 60,
   backupAgeHours: 1,
   timeSynced: true,
+  trustedGeneratorsMinutesLeft: null,
   ...over,
 });
 const queue = (name: QueueFacts['name'], over: Partial<QueueFacts> = {}): QueueFacts => ({
@@ -56,7 +58,8 @@ describe('ops thresholds (one run)', () => {
   it('a healthy server is ok on every check', () => {
     const { results } = once(host());
     expect(summarize(results)).toEqual({ critical: [], warn: [] });
-    expect(results).toHaveLength(16);
+    expect(results).toHaveLength(19);
+    expect(results.map((r) => r.check)).toEqual([...OPS_CHECKS]);
   });
 
   it.each<[string, Partial<HostFacts>, OpsCheck, CheckLevel]>([
@@ -81,11 +84,52 @@ describe('ops thresholds (one run)', () => {
     ['backup 27 h old', { backupAgeHours: 27 }, 'backup_age', 'critical'],
     ['no backup found', { backupAgeHours: null }, 'backup_age', 'critical'],
     ['clock not synced', { timeSynced: false }, 'time_sync', 'warn'],
+    ['trusted generators off', { trustedGeneratorsMinutesLeft: null }, 'trusted_generators', 'ok'],
+    [
+      'trusted generators on, 90 min left',
+      { trustedGeneratorsMinutesLeft: 90 },
+      'trusted_generators',
+      'warn',
+    ],
+    [
+      'trusted generators on, expiring now',
+      { trustedGeneratorsMinutesLeft: 0 },
+      'trusted_generators',
+      'warn',
+    ],
+    [
+      'trusted generators past their expiry',
+      { trustedGeneratorsMinutesLeft: -1 },
+      'trusted_generators',
+      'critical',
+    ],
   ])('%s', (_label, over, check, level) => {
     expect(levelOf(once(host(over)).results, check)).toBe(level);
   });
 
   it.each<[string, Partial<AppFacts>, OpsCheck, CheckLevel]>([
+    ['failed logins not measured', {}, 'login_failures', 'ok'],
+    [
+      'failed logins below both thresholds',
+      { login: { maxFailuresPerMinute: 1_999, failedAccounts10Min: 999 } },
+      'login_failures',
+      'ok',
+    ],
+    [
+      'a burst: 2,000 failed logins in one minute',
+      { login: { maxFailuresPerMinute: 2_000, failedAccounts10Min: 10 } },
+      'login_failures',
+      'warn',
+    ],
+    [
+      'a spray: 1,000 different emails failing within 10 minutes',
+      { login: { maxFailuresPerMinute: 150, failedAccounts10Min: 1_000 } },
+      'login_failures',
+      'warn',
+    ],
+    ['quote misses not measured', {}, 'quote_misses', 'ok'],
+    ['49 quote misses from one IP', { quote: { maxMissesPerIp: 49 } }, 'quote_misses', 'ok'],
+    ['50 quote misses from one IP', { quote: { maxMissesPerIp: 50 } }, 'quote_misses', 'warn'],
     ['queue Redis 300 MB', { queueRedisMemoryMb: 300 }, 'queue_redis_memory', 'warn'],
     ['queue Redis 400 MB', { queueRedisMemoryMb: 400 }, 'queue_redis_memory', 'critical'],
     ['501 waiting jobs', { queues: [queue('exam', { waiting: 501 })] }, 'queue_backlog', 'warn'],

@@ -5,7 +5,7 @@ import type {
   PageQuery,
   StudentExamCard,
 } from './dashboard';
-import type { QuestionOption, QuestionRecord } from './records';
+import type { ExamStatus, QuestionOption, QuestionRecord } from './records';
 import type { AttemptStatus, Category, Paginated } from './index';
 
 // ───────────── Student side (E2; EXAM-PLAN 1.1, 1.3, 3.15) ─────────────
@@ -60,6 +60,21 @@ export interface SubmissionReceipt {
 
 /** GET /exams. Assignable to StudentExamCard (the existing exam list page). */
 export type StudentExamListItem = StudentExamCard & { resultsPublished: boolean };
+
+/**
+ * GET /exams/next (`{ exam }`), and nextExamFor() for the admit card's PDF: the next olympiad exam the student may take
+ * (a round's published exam whose window has not ended; never a practice exam). windowStart is the printed date and the
+ * countdown's target; windowEnd is the "until". Nothing about attempts or scores.
+ */
+export interface StudentNextExam {
+  examId: string;
+  title: string;
+  windowStart: string;
+  windowEnd: string;
+  durationMinutes: number;
+  /** The round's name, e.g. "Round 1"; null only if the round was not loaded. */
+  roundName: string | null;
+}
 
 /** GET /exams/:id: the waiting room. Never questions. */
 export type StudentExamDetail = StudentExamListItem & {
@@ -188,6 +203,20 @@ export interface ExamResultsStatus {
   publishedAt: string | null;
   canBuild: boolean;
   canPublish: boolean;
+  /** E7b: the newest answer-key correction, or null when the exam has none. */
+  keyCorrectedAt: string | null;
+  /** Scored attempts not yet re-scored after the newest correction: Build waits until this is 0. */
+  rescorePending: number;
+  /** The snapshot was built before the newest correction: Publish waits for a new Build. */
+  snapshotStale: boolean;
+  /** The newest correction and what its re-scoring changed (null while it is still pending). */
+  lastCorrection: {
+    position: number;
+    fromKey: string;
+    toKey: string;
+    attempts: number | null;
+    changed: number | null;
+  } | null;
 }
 
 /** GET /admin/exams/:id/attempts (owner Q4: each student's violations and how the exam ended). */
@@ -220,6 +249,8 @@ export const EXAM_RESULTS_REFUSALS = [
   'attempts_unfinished',
   'no_snapshot',
   'results_published',
+  'rescore_pending',
+  'snapshot_stale',
 ] as const;
 export type ExamResultsRefusal = (typeof EXAM_RESULTS_REFUSALS)[number];
 
@@ -269,7 +300,54 @@ export type AdminExamView = Omit<AdminExamDetail, 'questions'> & {
   updatedAt: string;
   /** Active questions, in admin order. */
   questions: AdminQuestion[];
+  /** E7b: the answer-key corrections, newest first (empty for a draft). */
+  keyCorrections: AnswerKeyCorrectionView[];
 };
+
+/*
+ * Answer-key correction (E7b): a published question's key changed after attempts were taken. The question row stays
+ * as it was; the newest correction's key is the key everywhere a key is read, and a re-scoring job brings the scores
+ * in line. Admin only; refused while results are published (unpublish first).
+ */
+export interface AnswerKeyCorrectionInput {
+  toKey: string;
+  /** 3–200 characters, kept in the record and the audit row. */
+  reason: string;
+  /** The exam's concurrency token, as for every exam write. */
+  expectedUpdatedAt: string;
+}
+/**
+ * GET /admin/exams/:id/preview (admins only; D2): one sample draw, exactly as a student's start would draw and show
+ * it, with nothing written (no attempt, no checkpoint, no cache). Each request is a new draw. Carries the correct
+ * positions, so it is an admin shape like AdminExamView and never reaches a student route.
+ */
+export interface AdminExamPreview {
+  examId: string;
+  title: string;
+  status: ExamStatus;
+  durationMinutes: number;
+  questionsPerAttempt: number;
+  violationWarnings: number;
+  /** Texts only, in the drawn order. Fewer than questionsPerAttempt only for a draft whose pool is short. */
+  questions: Array<{ text: string; options: string[] }>;
+  /** The correct option's displayed position per question, with the key in effect (E7b corrections included). */
+  correct: number[];
+}
+
+/** A correction's reason, trimmed (KeyCorrectionDto; the CHECK answer_key_corrections_reason_check). */
+export const KEY_CORRECTION_LIMITS = { reasonMin: 3, reasonMax: 200 } as const;
+
+export interface AnswerKeyCorrectionView {
+  id: string;
+  questionId: string;
+  /** The question's admin position, for "question 7". */
+  position: number;
+  fromKey: string;
+  toKey: string;
+  reason: string;
+  createdAt: string;
+  createdByName: string;
+}
 
 /** POST /admin/exams. Times are ISO 8601 with an explicit zone (stored UTC, shown in Asia/Dhaka). */
 export interface AdminExamInput {
@@ -318,5 +396,85 @@ export const EXAM_ADMIN_REFUSALS = [
   'duplicate_option_key',
   'correct_key_missing',
   'round_not_found',
+  'exam_draft',
+  'results_published',
+  'question_not_in_exam',
+  'same_key',
+  'key_unknown',
 ] as const;
 export type ExamAdminRefusal = (typeof EXAM_ADMIN_REFUSALS)[number];
+
+/*
+ * CSV question import (E7a): POST /admin/exams/:id/questions/import?dryRun=true|false, multipart field `file`.
+ * All rows or none: one problem anywhere and nothing is written.
+ */
+
+export const QUESTION_IMPORT_LIMITS = {
+  /** Bytes of the file (UTF-8; a BOM is allowed). Above it the API answers 413. */
+  maxBytes: 1_000_000,
+  /** Data rows, after the header and without blank rows. */
+  maxRows: 500,
+  /** Problems listed in one answer; `truncated` says there were more. */
+  maxErrors: 200,
+} as const;
+
+/** The header row, in this order (letters and names compared without case). */
+export const QUESTION_IMPORT_COLUMNS = [
+  'text',
+  'A',
+  'B',
+  'C',
+  'D',
+  'E',
+  'F',
+  'correct',
+  'explanation',
+  'keep_order',
+] as const;
+
+/** Where a problem is: a column of the header, `row` for the whole row, `file` for the whole file. */
+export type QuestionImportField = (typeof QUESTION_IMPORT_COLUMNS)[number] | 'row' | 'file';
+
+/**
+ * C0 control characters and DEL, except tab and line feed. None belongs in a question, and Postgres refuses U+0000 in
+ * text and jsonb (a 500 instead of a row error). The CSV import, QuestionDto and KeyCorrectionDto refuse them.
+ */
+export const CONTROL_CHARACTERS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
+
+export const QUESTION_IMPORT_CODES = [
+  'not_utf8',
+  'empty',
+  'too_many_rows',
+  'bad_quote',
+  'unterminated_quote',
+  'header',
+  'column_count',
+  'required',
+  'too_long',
+  'gap',
+  'correct_key_missing',
+  'invalid_boolean',
+  'control_character',
+  'duplicate_in_file',
+  'duplicate_in_exam',
+] as const;
+export type QuestionImportCode = (typeof QUESTION_IMPORT_CODES)[number];
+
+/** `row` counts records as a spreadsheet shows them: the header is row 1. 0 means the whole file. */
+export interface QuestionImportError {
+  row: number;
+  field: QuestionImportField;
+  code: QuestionImportCode;
+}
+
+/** Dry run, 200. Nothing is written; `errors` empty means the import would succeed now. */
+export interface QuestionImportPreview {
+  rows: number;
+  errors: QuestionImportError[];
+  truncated: boolean;
+}
+
+/** Import, 201. With any problem: 400 `QUESTION_IMPORT_INVALID`, the errors in `details`, nothing written. */
+export interface QuestionImportResult {
+  created: number;
+}

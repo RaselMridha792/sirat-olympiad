@@ -332,7 +332,10 @@ describe('who may change points', () => {
       );
     }
     const demoted = await sessionFor(env, prisma, { role: 'admin' });
-    await prisma.user.update({ where: { id: demoted.id }, data: { role: 'student' } });
+    await prisma.user.update({
+      where: { id: demoted.id },
+      data: { role: 'student', passwordHash: null },
+    });
     expect((await call(env, 'GET', '/admin/ambassador-points', demoted.cookie)).status).toBe(403);
     expect(await ledgerOf(a.id)).toHaveLength(0);
   });

@@ -10,15 +10,24 @@ import {
 import { Prisma, type Exam, type Question } from '@prisma/client';
 import {
   EXAM_LIMITS,
+  EXAM_VIOLATION_WARNINGS,
+  QUESTION_IMPORT_LIMITS,
   type AdminExamCard,
+  type AdminExamPreview,
   type AdminExamView,
   type AdminQuestion,
+  type AdminQuestionInput,
   type ExamAdminRefusal,
   type Paginated,
+  type QuestionImportPreview,
+  type QuestionImportResult,
   type QuestionOption,
 } from '@sirat/shared';
 import { errorLogFields } from '../../common/all-exceptions.filter';
 import { PrismaService } from '../../prisma/prisma.service';
+import { drawLayout, renderQuestions, type QuestionVersion, type Rng } from '../attempts/layout';
+import { correctPosition } from '../attempts/scoring';
+import { correctedKeys, effectiveKey } from './answer-keys';
 import type {
   CreateExamDto,
   ExamListQueryDto,
@@ -34,6 +43,7 @@ import {
   windowProblems,
 } from './exam-rules';
 import { ExamCache } from './exam-cache';
+import { examDuplicates, readQuestionFile } from './question-import';
 
 export type Tx = Prisma.TransactionClient;
 
@@ -66,6 +76,10 @@ const DEFAULT_PAGE_SIZE = 20;
 const examInclude = {
   round: { select: { id: true, name: true } },
   questions: { where: { isActive: true }, orderBy: [{ position: 'asc' }, { createdAt: 'asc' }] },
+  keyCorrections: {
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    include: { question: { select: { position: true } }, createdBy: { select: { name: true } } },
+  },
 } satisfies Prisma.ExamInclude;
 type ExamWithQuestions = Prisma.ExamGetPayload<{ include: typeof examInclude }>;
 
@@ -368,6 +382,127 @@ export class AdminExamsService {
     await this.afterWrite(examId, { questionId });
   }
 
+  /**
+   * The CSV import (E7a): draft exams only, all rows or none. The dry run checks the same things under the same lock
+   * and writes nothing. One audit row with the count and the file's sha256, never its content.
+   */
+  async importQuestions(
+    examId: string,
+    bytes: Uint8Array,
+    dryRun: boolean,
+    actor: Actor,
+  ): Promise<QuestionImportPreview | QuestionImportResult> {
+    const file = readQuestionFile(bytes);
+    const max = QUESTION_IMPORT_LIMITS.maxErrors;
+    const result = await this.run(async (tx) => {
+      await assertAdmin(tx, actor.id);
+      const exam = await lockExam(tx, examId);
+      if (exam.status === 'archived') throw refuse('exam_archived');
+      // Published, even with a random draw: the import narrows EXAM-PLAN 4.1 to drafts (the E7a handover), since a
+      // bulk add would reshape every remaining draw at once.
+      if (exam.status === 'published') throw refuse('pool_fixed');
+      const active = await tx.question.findMany({
+        where: { examId, isActive: true },
+        select: { text: true },
+      });
+      const errors = [
+        ...file.errors,
+        ...examDuplicates(
+          file.rows,
+          active.map((q) => q.text),
+        ),
+      ].sort((a, b) => a.row - b.row);
+      if (dryRun)
+        return {
+          rows: file.rowCount,
+          errors: errors.slice(0, max),
+          truncated: errors.length > max,
+        };
+      if (errors.length)
+        throw new BadRequestException({
+          message: errors.slice(0, max),
+          code: 'QUESTION_IMPORT_INVALID',
+        });
+      const last = await tx.question.aggregate({
+        where: { examId, isActive: true },
+        _max: { position: true },
+      });
+      const after = last._max.position ?? 0;
+      await tx.question.createMany({
+        data: file.rows.map((r, i) => ({
+          examId,
+          lineageId: randomUUID(),
+          position: after + i + 1,
+          ...questionData(r.question),
+        })),
+      });
+      await audit(tx, actor, 'question.imported', examId, {
+        count: file.rows.length,
+        sha256: file.sha256,
+      });
+      return { created: file.rows.length };
+    });
+    if (!dryRun) await this.afterWrite(examId);
+    return result;
+  }
+
+  /**
+   * D2 (P1): one sample draw for the admin, with the same drawLayout and renderQuestions a student's start uses (a
+   * random draw from the active pool, options shuffled unless kept). Reads Postgres only; writes nothing (no attempt,
+   * no checkpoint, no cache). A draft whose pool is short shows what it has; a published exam always has its full
+   * pool (the publish rule), so a short one there is refused like a publish (`question_count`).
+   */
+  async preview(id: string, rng?: Rng): Promise<AdminExamPreview> {
+    const exam = await this.prisma.exam.findUnique({
+      where: { id },
+      include: { questions: { where: { isActive: true } } },
+    });
+    if (!exam) throw new NotFoundException('Exam not found');
+    const pool = exam.questions;
+    if (pool.length < exam.questionsPerAttempt && exam.status !== 'draft')
+      throw refuse('question_count');
+    const count = Math.min(pool.length, exam.questionsPerAttempt);
+    const versions = new Map<string, QuestionVersion>(
+      pool.map((q) => [
+        q.id,
+        {
+          text: q.text,
+          options: q.options as unknown as QuestionOption[],
+          keepOptionOrder: q.keepOptionOrder,
+        },
+      ]),
+    );
+    // A draft's pool can differ from its count either way; drawing `count` of it is what a start would do.
+    const layout = drawLayout(
+      pool.map((q) => q.id),
+      count,
+      exam.randomDraw || pool.length > count,
+      versions,
+      rng,
+    );
+    const corrected = await correctedKeys(
+      this.prisma,
+      pool.map((q) => q.id),
+    );
+    const byId = new Map(pool.map((q) => [q.id, q]));
+    return {
+      examId: exam.id,
+      title: exam.title,
+      status: exam.status,
+      durationMinutes: exam.durationMinutes,
+      questionsPerAttempt: exam.questionsPerAttempt,
+      violationWarnings: EXAM_VIOLATION_WARNINGS,
+      questions: renderQuestions(layout, versions),
+      correct: layout.q.map((qid, i) => {
+        const q = byId.get(qid)!;
+        return correctPosition(layout, i, {
+          options: q.options as unknown as QuestionOption[],
+          correctKey: effectiveKey(corrected, q),
+        });
+      }),
+    };
+  }
+
   async versions(examId: string, questionId: string): Promise<AdminQuestion[]> {
     const question = await findQuestion(this.prisma, examId, questionId);
     const rows = await this.prisma.question.findMany({
@@ -453,7 +588,7 @@ function assertQuestion(dto: QuestionDto): void {
   if (problems.length) throw invalid(...problems);
 }
 
-function questionData(dto: QuestionDto) {
+function questionData(dto: AdminQuestionInput) {
   return {
     text: dto.text,
     options: dto.options.map((o) => ({ key: o.key, text: o.text })),
@@ -517,6 +652,16 @@ function toView(exam: ExamWithQuestions): AdminExamView {
     publishedAt: exam.publishedAt?.toISOString() ?? null,
     updatedAt: exam.updatedAt.toISOString(),
     questions: exam.questions.map(toQuestion),
+    keyCorrections: exam.keyCorrections.map((c) => ({
+      id: c.id,
+      questionId: c.questionId,
+      position: c.question.position,
+      fromKey: c.fromKey,
+      toKey: c.toKey,
+      reason: c.reason,
+      createdAt: c.createdAt.toISOString(),
+      createdByName: c.createdBy.name,
+    })),
   };
 }
 

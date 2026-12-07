@@ -8,6 +8,37 @@ export const ambassadorMessages = defineMessages({
   en: {
     title: 'Ambassador Panel',
     intro: 'Grow your network and track your progress.',
+    card: {
+      title: 'Your ambassador card',
+      label: 'Ambassador ID card',
+      role: 'Ambassador',
+      participantId: 'Participant ID',
+      code: 'Ambassador code',
+      since: 'Ambassador since',
+      hint: 'Show this card when you speak for the olympiad at your school or in your community.',
+      print: 'Print card',
+    },
+    board: {
+      title: 'Ambassador leaderboard',
+      subtitle: (time: string) => `Ambassadors by points. Updated ${time}.`,
+      link: 'See the leaderboard',
+      back: 'Back to the panel',
+      caption: 'Ambassadors by points',
+      columns: {
+        place: 'Place',
+        name: 'Ambassador',
+        institution: 'Institution',
+        points: 'Points',
+        tier: 'Rank',
+      },
+      you: 'You',
+      mine: (place: string, points: string) => `Your place: #${place} with ${points} points`,
+      notRanked: 'You are not on the leaderboard yet.',
+      empty: {
+        title: 'No ambassadors yet',
+        text: 'The leaderboard fills up as ambassadors earn points.',
+      },
+    },
     code: {
       label: 'Your promo code',
       hint: 'Students enter this code when they register.',
@@ -44,6 +75,8 @@ export const ambassadorMessages = defineMessages({
       owner: 'Team owner',
       none: 'No team yet',
       manage: 'Open my team',
+      noneHint: 'Start a team of up to 10 and share its code with the students you bring in.',
+      create: 'Create your team',
     },
     tasks: {
       title: 'Your tasks',
@@ -80,6 +113,37 @@ export const ambassadorMessages = defineMessages({
   bn: {
     title: 'অ্যাম্বাসেডর প্যানেল',
     intro: 'নেটওয়ার্ক বাড়ান, নিজের অগ্রগতি দেখুন।',
+    card: {
+      title: 'আপনার অ্যাম্বাসেডর কার্ড',
+      label: 'অ্যাম্বাসেডর আইডি কার্ড',
+      role: 'অ্যাম্বাসেডর',
+      participantId: 'পার্টিসিপেন্ট আইডি',
+      code: 'অ্যাম্বাসেডর কোড',
+      since: 'অ্যাম্বাসেডর হয়েছেন',
+      hint: 'স্কুলে বা আপনার এলাকায় অলিম্পিয়াডের প্রতিনিধিত্ব করার সময় এই কার্ডটি দেখান।',
+      print: 'কার্ড প্রিন্ট করুন',
+    },
+    board: {
+      title: 'অ্যাম্বাসেডর লিডারবোর্ড',
+      subtitle: (time: string) => `পয়েন্ট অনুযায়ী অ্যাম্বাসেডরদের তালিকা। হালনাগাদ: ${time}।`,
+      link: 'লিডারবোর্ড দেখুন',
+      back: 'প্যানেলে ফিরুন',
+      caption: 'পয়েন্ট অনুযায়ী অ্যাম্বাসেডররা',
+      columns: {
+        place: 'অবস্থান',
+        name: 'অ্যাম্বাসেডর',
+        institution: 'প্রতিষ্ঠান',
+        points: 'পয়েন্ট',
+        tier: 'র‍্যাংক',
+      },
+      you: 'আপনি',
+      mine: (place: string, points: string) => `আপনার অবস্থান: #${place}, ${points} পয়েন্ট`,
+      notRanked: 'আপনি এখনো লিডারবোর্ডে নেই।',
+      empty: {
+        title: 'এখনো কোনো অ্যাম্বাসেডর নেই',
+        text: 'অ্যাম্বাসেডররা পয়েন্ট পেলে লিডারবোর্ড ভরে উঠবে।',
+      },
+    },
     code: {
       label: 'আপনার প্রোমো কোড',
       hint: 'রেজিস্ট্রেশনের সময় শিক্ষার্থীরা এই কোডটি লিখবে।',
@@ -115,6 +179,9 @@ export const ambassadorMessages = defineMessages({
       owner: 'টিম লিডার',
       none: 'এখনো কোনো টিমে নেই',
       manage: 'আমার টিম খুলুন',
+      noneHint:
+        'সর্বোচ্চ ১০ জনের একটি টিম শুরু করুন, আর যে শিক্ষার্থীদের আনবেন তাদের সাথে টিমের কোড শেয়ার করুন।',
+      create: 'টিম তৈরি করুন',
     },
     tasks: {
       title: 'আপনার কাজ',

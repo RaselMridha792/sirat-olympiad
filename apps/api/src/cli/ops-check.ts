@@ -5,7 +5,8 @@
  *   echo '{"host":{...},"state":{...},"lastRunAt":...}' | $DC exec -T api node dist/cli/ops-check.js [--dry-run]
  *   echo '{"host":{...}}' | $DC exec -T api node dist/cli/ops-check.js --digest     (08:00 Asia/Dhaka)
  *
- * It adds the app facts (queues, workers, failed jobs, the reconciliation schedule, the queue Redis memory), decides
+ * It adds the app facts (queues, workers, failed jobs, the reconciliation schedule, the queue Redis memory, failed
+ * logins across all accounts), decides
  * each check's level (src/modules/ops/ops-rules.ts) and raises `ops.<check>` alerts on a change, hourly while a
  * problem holds, and once when it is resolved. It prints two lines for monitor.sh (no jq needed):
  *
@@ -25,8 +26,11 @@ import { AuditService } from '../modules/audit/audit.service';
 import { SecurityAlerts } from '../modules/audit/security-alerts.service';
 import { EmailQueue } from '../modules/notifications/email-queue.service';
 import { AMBASSADOR_QUEUE } from '../modules/ambassadors/points-queue';
+import { CERTIFICATES_QUEUE } from '../modules/certificates/certificates-queue';
 import { HOUSEKEEPING_QUEUE } from '../modules/housekeeping/housekeeping-queue';
 import { EMAIL_QUEUE } from '../modules/notifications/email.types';
+import { readLoginGlobalFacts } from '../modules/auth/login-spray';
+import { readQuoteMissFacts } from '../modules/payments/discount/quote-misses';
 import { collectAppFacts, type QueueSpec } from '../modules/ops/app-facts';
 import { sendDailyDigest } from '../modules/ops/digest';
 import {
@@ -61,6 +65,7 @@ const HOST_NUMBERS = [
   'api5xxLogged',
   'certificateDaysLeft',
   'backupAgeHours',
+  'trustedGeneratorsMinutesLeft',
 ] as const;
 
 export interface OpsCheckInput {
@@ -155,6 +160,7 @@ export function queueSpecs(env: OpsEnv): QueueSpec[] {
     { name: 'exam', queueName: env.EXAM_QUEUE_NAME || EXAM_QUEUE },
     { name: 'housekeeping', queueName: env.HOUSEKEEPING_QUEUE_NAME || HOUSEKEEPING_QUEUE },
     { name: 'ambassador', queueName: env.AMBASSADOR_QUEUE_NAME || AMBASSADOR_QUEUE },
+    { name: 'certificates', queueName: env.CERTIFICATES_QUEUE_NAME || CERTIFICATES_QUEUE },
   ];
 }
 
@@ -223,6 +229,10 @@ async function main(): Promise<number> {
       sinceMs: input.lastRunAt ?? now.getTime() - 5 * 60_000,
       nowMs: now.getTime(),
     });
+    // Failed logins across all accounts: the login limiter counts them in the cache Redis.
+    app.login = await readLoginGlobalFacts(cache, now.getTime());
+    // Discount-code quote misses per IP: the registration quote counts them in the cache Redis.
+    app.quote = await readQuoteMissFacts(cache, now.getTime());
     const run = runChecks(input, app, now.getTime());
     let raised = 0;
     if (!dryRun) {

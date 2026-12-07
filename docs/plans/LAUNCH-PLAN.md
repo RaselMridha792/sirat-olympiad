@@ -4,6 +4,11 @@ Plan only, no product code (2026-10-31, branch `feat/a2-launch-plan`, A2 session
 
 **Launch:** registration and payment only (Lead, 2026-10-31). A student registers, pays, logs in and sees their own registration and payment status. All times below are estimates at the measured pace (section 12), not promises.
 
+**Dates (owner, 2026-11-01; DECISIONS):**
+- Launch readiness on Sun 15 Nov: everything deployed and checked, with registration still closed.
+- An admin opens registration from `/admin/settings` (audited) when the owner says. Expected Wed 25 Nov, the client's date: registration 25 Nov – 15 Feb, the selection round 19–20 Mar, the knockout 18 Apr.
+- The "coming soon" states (section 8) stay on until then.
+
 Sources: RULEBOOK §3, §5, §6, §9, §11–§14, §18; RUNBOOK §2–§5, §7, §9, §10, §12, §13; `plans/PAYMENTS-PLAN.md` §10, §13, §16; `plans/EXAM-PLAN.md`; `plans/CORE-PLAN.md`; DECISIONS (A1 approval, A2.1b, A2.1e, "Per-user API limits", "Registration start and status", "Web data layer over HTTP", "Public entry page and legal pages"); OPEN-QUESTIONS #17, #18, #22, #23, #27. Six read-only passes over `main` at aef64c9 (deploy, TLS, backups, DB role and cleanup, monitoring, dashboards) established today's state. An independent review then checked every claim again against `main` at a6876ec, after #19, #21, #22, #23 and #25 had merged, and a second review at f952ade, after #24 and #26; #27 merged after that and is reflected below. `main` moves several times a day: the lead re-reads the "Today" lines at review.
 
 ## 0. Scope, dependencies and dates
@@ -88,14 +93,14 @@ L12 is `bootstrap.sh` + `prelaunch-check.sh` + RUNBOOK §9 (4–5 h). In all: 14
   - a `deploy` user, SSH keys only, no root login;
   - the firewall in the provider panel or as DOCKER-USER rules, because UFW does not filter Docker-published ports;
   - fail2ban, chrony, security updates without automatic reboot, swap, `vm.overcommit_memory=1`;
-  - a clone with a read-only deploy key, and the release file;
+  - a clone over https (the repository is public since 2026-11-08), and the release file;
   - `.env` from the example at mode 600, for the owner to type the secrets into;
   - the backup and monitor timers, the root-owned `sirat-backup.service`, and the one sudo rule that lets `deploy` start it.
 
   It is tested in the throwaway VM (Q4) and timed against the 1-hour rebuild target (RULEBOOK §3). Without a VM, its first full run is on the VPS on Sat 7.
 
 **Waits for the VPS,** in this order on Sat 7:
-1. The specs confirmed (OPEN-QUESTIONS #22). Postgres and the compose limits assume 8 vCPU and 32 GB; a smaller box gets L14 part 1 first (section 12).
+1. The specs confirmed (OPEN-QUESTIONS #22). Postgres and the compose limits assume 8 vCPU and 32 GB; a smaller box gets L14 part 1 first (section 12). **Confirmed 2026-11-03:** 8 vCPU, 31 GB usable, Ubuntu 26.04.1; no change (DECISIONS "VPS specs confirmed").
 2. bootstrap run and timed; the owner types the secrets.
 3. The Origin CA key and certificate (section 3).
 4. First start.
@@ -123,7 +128,7 @@ Then: deploy, second deploy, forced rollback and a reboot, rehearsed and timed.
 - Directory mounts instead of single-file mounts. Ports bound to IPv4 only: with no IPv6 listener, Docker never replaces the client address. Add `certs/.gitkeep`.
 - **Headers,** in one include that also serves the `@api_*` error locations and nginx's own pages:
   - nosniff, Referrer-Policy, and HSTS. HSTS comes only from nginx: helmet's is turned off, and an API test checks it.
-  - **Page CSP**, a fixed policy (nonces would make every Next page dynamic): `default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`. L3 adds a `securitypolicyviolation` listener to the shared CDP driver (`apps/web/scripts/lib/cdp.mjs`), so every browser script built on it fails on a violation: `e2e.mjs` and `e2e-exam.mjs` now (login, refresh, the dashboards, the exam room), payments' wizard e2e later. The dev and CI site file sends the same policy as Report-Only, which fires the same event. On the VPS the policy stays Report-Only until payments' wizard e2e (PR 4/5, with the fake PayStation service) has passed with it, from the wizard to the fake gateway's `paymentUrl` and back to the result page. Then it is enforced, at the latest in the Thu 12 release candidate; if that e2e is late, A2 runs it against the rehearsal once PR 4 merges. A nonce- or hash-based `script-src` comes after launch (a DECISIONS entry).
+  - **Page CSP**, a fixed policy (nonces would make every Next page dynamic): `default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`. L3 adds a `securitypolicyviolation` listener to the shared CDP driver (`apps/web/scripts/lib/cdp.mjs`), so every browser script built on it fails on a violation: `e2e.mjs` and `e2e-exam.mjs` now (login, refresh, the dashboards, the exam room), payments' wizard e2e later. The dev and CI site file sends the same policy as Report-Only, which fires the same event. On the VPS the policy stays Report-Only until payments' wizard e2e (PR 4/5, with the fake PayStation service) has passed with it, from the wizard to the fake gateway's `paymentUrl` and back to the result page. Then it is enforced, at the latest in the Thu 12 release candidate; if that e2e is late, A2 runs it against the rehearsal once PR 4 merges. A nonce- or hash-based `script-src` comes after launch (a DECISIONS entry). **Enforced 2026-11-03 (#81):** payments' wizard e2e passes under the enforced policy through nginx in CI's docker job, on every PR (DECISIONS "The page CSP is enforced").
   - `Cache-Control: no-store` on `/api`.
 - **Logs (Lead, 22:58):**
   - One explicit access-log format, with every field listed. The path is cut at the first `?` (a `map` on `$request_uri`), and the Referer is dropped. No raw `$request`, `$request_uri` or `$http_referer`.
@@ -135,6 +140,7 @@ Then: deploy, second deploy, forced rollback and a reboot, rehearsed and timed.
 - `APP_URL` must be https in production unless its host is local. `nginx -t` runs both site files with a throwaway certificate, in CI and in `refresh-cloudflare-ips.sh`.
 
 **Now, L4 "real IPs and shared IPs" (2–2.5 h, after L3).**
+- **Built** (DECISIONS "Real IPs and shared IPs"): the /64 key, the raised zones, the API tiers, `scripts/loadtest-generators.sh` and `infra/nginx/test/check-real-ips.sh`.
 - **Test harness:** its own Docker network, stub upstreams and a fake "Cloudflare" peer; no shared stack and no fixed ports. It runs in the CI docker job and checks that:
   - the restore works from a trusted peer, and a spoofed header from anyone else is ignored;
   - one IP's 429 does not touch another IP;
@@ -375,6 +381,7 @@ The superuser password also sits in every app container through `env_file`. The 
   - no development marker on Postgres, and no Mailpit;
   - every app container runs the image of the recorded release; the boot lines; migrations up to date;
   - a clean production database: no fixture users, no test invoices, no published exam, fee 40000, `registration_open` as intended;
+  - admin 2FA required for admin and manager (`settings.two_factor_required_roles`; a missing row passes): it FAILs while the requirement is switched off for testing, so switch it back on before the go/no-go (RUNBOOK §22);
   - the newest backup under 26 h old, with its off-server copy;
   - the worker healthy with SES; the page CSP present;
   - real client IPs (VPS only): access-log lines from the last hour that came through a Cloudflare edge (the outside monitors make some) show a client address that differs from the edge and is not a Docker, private, loopback or Pseudo IPv4 (240.0.0.0/4) address;
@@ -482,7 +489,7 @@ Each question has a default; the work goes ahead on the default until Rasel answ
 4. **Production access and deploys.**
    Default:
    - **Access:** a non-root `deploy` user with SSH keys for Rasel and one named backup person; root login and passwords off.
-   - **Deploys:** run by Rasel, or by the lead session while Rasel watches. Sessions never read the VPS `.env`. A read-only GitHub deploy key on the VPS, plus a read-only token so `deploy.sh` can check CI for the exact commit.
+   - **Deploys:** run by Rasel, or by the lead session while Rasel watches. Sessions never read the VPS `.env`. The VPS clones the public repository over https (no deploy key since 2026-11-08), with a read-only token so `deploy.sh` can check CI for the exact commit.
    - **Images:** built on the VPS from the commit CI passed, with SHA tags for rollback. RULEBOOK §14 has the deploy script build, while §18 says "CI deploys a build artifact"; a registry would cost money, so a CI-built artifact comes after launch (a DECISIONS entry).
    - **The deploy gap** (RULEBOOK §14 asks for new containers first, then a traffic switch): at launch `deploy.sh` restarts the replicas in place, 10–20 s, off-peak behind the maintenance page. Zero-downtime switching comes after launch.
    - **Freeze:** 48 h, from Fri 13 Nov 00:00 (RULEBOOK §13). It ends payments' non-critical deploys on Thu 12 instead of Sat 14 (`PAYMENTS-PLAN.md` §10.3). Configuration-only switches (the PayStation live account, the SES keys) and critical fixes still go ahead. After launch, deploys run between 00:00 and 07:00 Asia/Dhaka.
@@ -535,10 +542,11 @@ The table assumes about 2 h per medium PR, review rounds included. These are est
 | Thu 12 Nov | Final release candidate deployed, with L14; `prelaunch-check.sh` all PASS | Live merchant at the latest |
 | Fri 13 Nov | Freeze from 00:00; restore drill 2 (T-2) | SES at the latest |
 | Sat 14 Nov | Go/no-go (Rasel) | |
-| Sun 15 Nov | Registration opens through the audited admin setting | |
+| Sun 15 Nov | Launch readiness: everything deployed and checked; registration stays closed | |
+| Wed 25 Nov (expected) | An admin opens registration from `/admin/settings` (audited), when the owner says | The client's date (registration to 15 Feb) |
 
 - **L14 "VPS tuning" (1–2 h, two small parts):**
-  - **Part 1, only if the VPS is not 8 vCPU / 32 GB:** retune `postgresql.conf` and the compose limits before the data services first start. `deploy.sh` never restarts them, so a later change needs its own Postgres restart.
+  - **Part 1, only if the VPS is not 8 vCPU / 32 GB:** retune `postgresql.conf` and the compose limits before the data services first start. `deploy.sh` never restarts them, so a later change needs its own Postgres restart. **Done 2026-11-03: the specs match, no change (DECISIONS "VPS specs confirmed").**
   - **Part 2, after k6:** the nginx zones, the API's refresh tier and the monitor thresholds, shipped in the Thu 12 release candidate. If k6 shows nothing to change, only the numbers go into DECISIONS.
 - **One session:** the code is ready by Fri 6 Nov, before the VPS. If the lead gives L6–L7 and L10–L11 to a second session (their files barely overlap), by about Wed 4 Nov.
 - **Domain on Wed 4 Nov:** no code waits; only SES and the Cloudflare zone move.

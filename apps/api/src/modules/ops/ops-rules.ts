@@ -5,6 +5,9 @@
  * raise. Thresholds are the launch defaults; L14 retunes them after the k6 run on the VPS.
  */
 
+import { isLoginSpray, type LoginGlobalFacts } from '../auth/login-spray';
+import { isQuoteGuessing, type QuoteMissFacts } from '../payments/discount/quote-misses';
+
 export type CheckLevel = 'ok' | 'warn' | 'critical';
 export const LEVEL_CODE: Record<CheckLevel, number> = { ok: 0, warn: 1, critical: 2 };
 
@@ -26,6 +29,9 @@ export const OPS_CHECKS = [
   'certificate',
   'backup_age',
   'time_sync',
+  'trusted_generators',
+  'login_failures',
+  'quote_misses',
 ] as const;
 export type OpsCheck = (typeof OPS_CHECKS)[number];
 
@@ -65,10 +71,15 @@ export interface HostFacts {
   certificateDaysLeft: number | null;
   backupAgeHours: number | null;
   timeSynced: boolean | null;
+  /**
+   * Minutes until the trusted load-test generators expire (A2's loadtest-realip file); negative once past it; null
+   * when the file is absent. While it exists, nginx takes any client address those machines send.
+   */
+  trustedGeneratorsMinutesLeft: number | null;
 }
 
 export interface QueueFacts {
-  name: 'email' | 'payments' | 'exam' | 'housekeeping' | 'ambassador';
+  name: 'email' | 'payments' | 'exam' | 'housekeeping' | 'ambassador' | 'certificates';
   workers: number;
   waiting: number;
   oldestWaitingSeconds: number | null;
@@ -85,6 +96,10 @@ export interface AppFacts {
   /** Seconds since the payments reconciliation was due and did not run (0 = on time); null when it has no schedule. */
   reconcileOverdueSeconds: number | null;
   reconcileIntervalSeconds: number;
+  /** Failed logins across all accounts (login-spray.ts), from the cache Redis; absent = not measured. */
+  login?: LoginGlobalFacts;
+  /** Discount-code quote misses per IP (quote-misses.ts), from the cache Redis; absent = not measured. */
+  quote?: QuoteMissFacts;
 }
 
 export interface CheckResult {
@@ -233,6 +248,27 @@ export function evaluate(
     host.backupAgeHours,
   );
   add('time_sync', host.timeSynced === false ? 'warn' : 'ok', host.timeSynced === false ? 0 : 1);
+  const generators = host.trustedGeneratorsMinutesLeft;
+  add(
+    'trusted_generators',
+    generators === null ? 'ok' : generators < 0 ? 'critical' : 'warn',
+    generators,
+  );
+  // The spray defence: a warning while either measure is at its threshold. The API raised the security alert
+  // (login.failure_burst, login.spray) the moment it was crossed; this repeats it hourly while it holds.
+  const login = app.login;
+  add(
+    'login_failures',
+    login !== undefined && isLoginSpray(login) ? 'warn' : 'ok',
+    login === undefined ? null : login.failedAccounts10Min,
+  );
+  // Someone guessing discount codes through the public quote (payments D1): one IP with many misses in an hour.
+  const quote = app.quote;
+  add(
+    'quote_misses',
+    quote !== undefined && isQuoteGuessing(quote) ? 'warn' : 'ok',
+    quote === undefined ? null : quote.maxMissesPerIp,
+  );
   return { results, streaks };
 }
 

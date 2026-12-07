@@ -18,6 +18,7 @@ export const studentHomeMessages = defineMessages({
     },
     round: {
       label: 'Your current round',
+      open: 'Open my round',
       none: 'Your first round has not started yet.',
       noneHint: 'Watch the announcements for the start date.',
       noEntry: 'Your status for this round will appear here soon.',
@@ -90,6 +91,8 @@ export const studentHomeMessages = defineMessages({
       invoice: 'Invoice',
       amount: 'Fee',
       registeredOn: 'Registered on',
+      participantId: 'Participant ID',
+      admitCard: 'Open your admit card',
       payment: 'Payment',
       none: 'No registration is linked to this account yet.',
       unavailable:
@@ -111,6 +114,7 @@ export const studentHomeMessages = defineMessages({
     },
     round: {
       label: 'আপনার বর্তমান রাউন্ড',
+      open: 'আমার রাউন্ড খুলুন',
       none: 'আপনার প্রথম রাউন্ড এখনো শুরু হয়নি।',
       noneHint: 'শুরুর তারিখ জানতে ঘোষণাগুলো দেখুন।',
       noEntry: 'এই রাউন্ডে আপনার অবস্থা শিগগিরই এখানে দেখা যাবে।',
@@ -181,6 +185,8 @@ export const studentHomeMessages = defineMessages({
       invoice: 'ইনভয়েস',
       amount: 'ফি',
       registeredOn: 'রেজিস্ট্রেশনের তারিখ',
+      participantId: 'পার্টিসিপেন্ট আইডি',
+      admitCard: 'প্রবেশপত্র দেখুন',
       payment: 'পেমেন্ট',
       none: 'এই অ্যাকাউন্টের সাথে এখনো কোনো রেজিস্ট্রেশন যুক্ত নেই।',
       unavailable:

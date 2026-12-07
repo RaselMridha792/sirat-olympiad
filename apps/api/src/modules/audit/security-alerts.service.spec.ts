@@ -47,6 +47,18 @@ describe('alert categories', () => {
     ).text;
     expect(payments).not.toContain('Account:');
     expect(payments).toContain('amountMinor: 40000');
+    // The spray alerts are about all accounts: no Account line, the numbers instead.
+    for (const kind of ['login.failure_burst', 'login.spray'] as const) {
+      const wide = securityAlertMessage(
+        TO,
+        kind,
+        { actorId: null, meta: { failuresThisMinute: 2_000, failedAccounts10Min: 1_000 } },
+        at,
+      ).text;
+      expect(wide).not.toContain('Account:');
+      expect(wide).toContain('failedAccounts10Min: 1000');
+      expect(ALERT_CATEGORY[kind]).toBe('security');
+    }
     const ops = securityAlertMessage(
       TO,
       'ops.backup_failed',
@@ -54,6 +66,28 @@ describe('alert categories', () => {
       at,
     ).text;
     expect(ops).not.toContain('Account:');
+    // The break-glass 2FA reset has no actor: it names its target in the details, never "no account".
+    const reset = securityAlertMessage(
+      TO,
+      'two_factor.reset',
+      { actorId: null, meta: { via: 'cli', targetUserId: 'user-2' } },
+      at,
+    ).text;
+    expect(reset).not.toContain('Account:');
+    expect(reset).toContain('targetUserId: user-2');
+    expect(ALERT_CATEGORY['two_factor.reset']).toBe('security');
+    // The requirement change names from and to only (never the reason); the CLI's has no actor either.
+    const requirement = securityAlertMessage(
+      TO,
+      'two_factor.requirement_changed',
+      { actorId: null, meta: { from: 'admin,manager', to: 'none' } },
+      at,
+    ).text;
+    expect(requirement).not.toContain('Account:');
+    expect(requirement).toContain('from: admin,manager');
+    expect(requirement).toContain('to: none');
+    expect(ALERT_CATEGORY['two_factor.requirement_changed']).toBe('security');
+    expect(ALERT_CATEGORY['two_factor.recovery_used']).toBe('security');
   });
 
   it('name the account whenever there is one, in every category', () => {

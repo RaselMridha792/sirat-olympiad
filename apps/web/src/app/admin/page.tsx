@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import type { ComponentProps } from 'react';
 import {
   Activity,
@@ -82,16 +83,8 @@ export default async function AdminHomePage({
   searchParams: Promise<SearchParams>;
 }) {
   const user = await requireAccess('/admin');
-  if (user.role === 'jury') {
-    // No statistics call: /admin/stats is for admins and managers.
-    const { m } = await getMessages(adminHomeMessages);
-    return (
-      <>
-        <PageHeader title={m.jury.title} />
-        <EmptyState title={m.jury.body} />
-      </>
-    );
-  }
+  // No statistics call for the jury (/admin/stats is for admins and managers): its home is the jury page.
+  if (user.role === 'jury') redirect('/admin/jury');
   const params = await searchParams;
   const [{ locale, m }, { m: c }, data] = await Promise.all([
     getMessages(adminHomeMessages),
@@ -257,7 +250,7 @@ export default async function AdminHomePage({
             </Link>
             <span
               aria-hidden="true"
-              className="hidden rounded-2xl border border-primary/20 bg-primary/10 p-4 text-primary md:block"
+              className="hidden rounded-2xl border border-accent/20 bg-accent/10 p-4 text-accent md:block"
             >
               <ChartLine size={26} />
             </span>

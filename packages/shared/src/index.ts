@@ -5,6 +5,13 @@
 
 export const ROLES = ['student', 'ambassador', 'manager', 'jury', 'admin'] as const;
 export type Role = (typeof ROLES)[number];
+/**
+ * The roles that log in with email + participant ID, the ID on the admit card, and have no password (owner,
+ * 2026-11-10; docs/plans/PARTICIPANT-LOGIN-PLAN.md). Staff (admin, manager, jury) keep the password.
+ */
+export const PARTICIPANT_ID_ROLES = ['student', 'ambassador'] as const satisfies readonly Role[];
+export const logsInWithParticipantId = (role: Role): boolean =>
+  (PARTICIPANT_ID_ROLES as readonly Role[]).includes(role);
 
 export const CATEGORIES = ['activist', 'ambassador', 'achiever'] as const;
 export type Category = (typeof CATEGORIES)[number];
@@ -46,11 +53,23 @@ export interface Paginated<T> {
   total: number;
 }
 
+/** Two-factor login of the session user (GET /auth/me; DECISIONS "Admin two-factor login"). */
+export interface SessionTwoFactor {
+  /** Enrolled and confirmed with a code. */
+  enabled: boolean;
+  /** This role must sign in with a second factor on this server (admin, manager; never while 2FA is off). */
+  required: boolean;
+  /** This session proved the second factor. `required && !verified`: the admin pages answer 403 TWO_FACTOR_REQUIRED. */
+  verified: boolean;
+}
+
 export interface SessionUser {
   id: string;
   name: string;
   email: string;
   role: Role;
+  /** Always sent by GET /auth/me; optional so older mocks still type-check. */
+  twoFactor?: SessionTwoFactor;
 }
 
 // Schema mirrors and the dashboard response contract (web data layer + API).
@@ -58,6 +77,10 @@ export * from './records';
 export * from './dashboard';
 export * from './phone';
 export * from './registration';
+export * from './participant-id';
+export * from './discount';
 export * from './book';
 export * from './exam';
 export * from './core';
+export * from './demo';
+export * from './certificate-templates';

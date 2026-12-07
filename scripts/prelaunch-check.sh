@@ -89,6 +89,10 @@ check "APP_URL is https" bash -c '[[ "$1" == https://* ]]' _ "$(envval APP_URL)"
 check "COOKIE_SECURE is not false" test "$(envval COOKIE_SECURE)" != false
 check "the API connects as a runtime role, not the database owner" bash -c \
   '[ -n "$1" ] && [ "$1" != "$2" ]' _ "$(envval DATABASE_URL | sed -n 's|^postgresql://\([^:@]*\).*|\1|p')" "$(envval POSTGRES_USER)"
+# Admin two-factor login (RUNBOOK section 22): the API refuses to boot in production without the key, and every
+# enrolled admin's secret is sealed with it. The format only (as the API parses it); the value is never printed.
+totp_key_ok() { [[ "$(envval TOTP_ENCRYPTION_KEY)" =~ ^([0-9a-fA-F]{64}|[A-Za-z0-9+/_-]{43}=?)$ ]]; }
+check "TOTP_ENCRYPTION_KEY is set: 32 random bytes, base64 or 64 hex (admin 2FA)" totp_key_ok
 check "no development marker on Postgres" test -z "$(pg "select coalesce(current_setting('sirat.environment', true), '')")"
 check "no Mailpit in the project" test -z "$(service_ids mailpit)"
 
@@ -118,12 +122,53 @@ paystation_live() {
   done
 }
 vps "every API's PayStation boot line: live, the client's account and prefix, https callback and IPN" paystation_live
+# Each API replica's boot line: admin two-factor login is enforced (two-factor.config.ts).
+two_factor_on() {
+  local c
+  [ -n "$(service_ids api)" ] || return 1
+  for c in $(service_ids api); do
+    grep -q 'two-factor=on' <<< "$(docker logs "$c" 2>&1)" || return 1
+  done
+}
+check "every API logs two-factor=on (admin 2FA enforced)" two_factor_on
+# The admin 2FA requirement (RUNBOOK section 22; DECISIONS "The admin 2FA requirement is a setting"): admins and
+# managers must prove the code on the admin pages. It may be switched off for testing before go-live
+# (admin:2fa-requirement), and then this FAILs. A missing row counts as required, as the API reads it; a failed query
+# prints nothing and fails. scripts/test/prelaunch-2fa-requirement.test.sh runs this function on a throwaway Postgres.
+two_factor_required() {
+  [ "$(pg "select coalesce((select value @> '[\"admin\",\"manager\"]'::jsonb from settings where key = 'two_factor_required_roles'), true)")" = t ]
+}
+check "admin 2FA is required for admin and manager (settings two_factor_required_roles)" two_factor_required
+# Each API and worker replica's newest boot line from prisma.service.ts (`database role=<name> superuser=<bool>`): the
+# app runs as the runtime role sirat_app and never as a superuser (OPEN-QUESTIONS #27, LAUNCH-PLAN L8). A missing line
+# fails too. Until L8 switches production to sirat_app this FAILs, which is right for a pre-launch gate. Names only.
+runtime_role() {
+  local s c line
+  for s in api worker; do
+    [ -n "$(service_ids "$s")" ] || return 1
+    for c in $(service_ids "$s"); do
+      line=$(grep -oE 'database role=[^ "]+ superuser=(true|false)' <<< "$(docker logs "$c" 2>&1)" | tail -n 1)
+      [ "$line" = 'database role=sirat_app superuser=false' ] || return 1
+    done
+  done
+}
+check "every API and worker logs database role=sirat_app superuser=false (L8)" runtime_role
 manual "paystation:selfcheck exits 0 on the VPS (RUNBOOK section 9)"
 
 # ---- a clean production database ----
 check "no fixture users" test "$(pg "select count(*) from users where email like '%@fixtures.invalid'")" = 0
 check "no test invoices (all carry the .env invoice prefix)" test "$(pg "select count(*) from payments where invoice_number not like '$(envval PAYSTATION_INVOICE_PREFIX | tr -cd 'A-Z0-9')%'")" = 0
 check "no published exam yet" test "$(pg "select count(*) from exams where status = 'published'")" = 0
+# Demo data (DECISIONS 2026-11-08 "Demo data"): the switch is off and nothing of a batch is left. A query that fails
+# (no such table) fails the check too.
+check "DEMO_DATA_ALLOWED is not true (demo data cannot be loaded)" test "$(envval DEMO_DATA_ALLOWED)" != true
+no_demo_data() {
+  [ "$(pg "select (select count(*) from demo_batches) + (select count(*) from demo_records)
+    + (select count(*) from users where demo_batch_id is not null or lower(email) like '%@demo.sirat.invalid')
+    + (select count(*) from exams where demo_batch_id is not null)
+    + (select count(*) from announcements where demo_batch_id is not null)")" = 0 ]
+}
+check "no demo data (no batch, no registered row, no demo account, exam or announcement)" no_demo_data
 check "the registration fee is 400 BDT (40000 paisa)" test "$(pg "select value::text from settings where key = 'registration_fee_minor'")" = 40000
 want=false
 [ "$REGISTRATION" = open ] && want=true
@@ -156,6 +201,10 @@ cf_list_fresh() {
   [ -n "$d" ] && [ $(($(date -u +%s) - $(date -u -d "$d" +%s))) -le $((90 * 86400)) ]
 }
 check "the Cloudflare IP list is under 90 days old (RUNBOOK section 10)" cf_list_fresh
+# A2's trusted load-test generators: nginx takes any client address from them while a loadtest-realip*.conf exists, and
+# nothing removes it at its expiry. A k6 run ends with `scripts/loadtest-generators.sh off`; none may be on at launch.
+check "no trusted load-test generators (scripts/loadtest-generators.sh off)" \
+  test -z "$(bash scripts/loadtest-generators-left.sh)"
 
 # ---- the host ----
 disk_ok() {

@@ -4,6 +4,7 @@ import {
   PAYSTATION_HOSTS,
   PaymentConfigError,
   buildPaymentConfig,
+  checkoutGateway,
   describePaymentConfig,
   type PaymentEnv,
 } from './payment.config';
@@ -92,6 +93,25 @@ describe('buildPaymentConfig', () => {
     );
   });
 
+  it("says 'fake' only for the fake server: live and sandbox checkouts stay https-only in the browser", () => {
+    const fake = sandbox({ PAYSTATION_ENV: 'fake', PAYSTATION_BASE_URL: 'http://127.0.0.1:18090' });
+    expect(checkoutGateway(buildPaymentConfig(fake))).toBe('fake');
+    expect(checkoutGateway(buildPaymentConfig(sandbox()))).toBe('paystation');
+    expect(checkoutGateway(buildPaymentConfig(live()))).toBe('paystation');
+    expect(checkoutGateway(buildPaymentConfig(sandbox({ PAYSTATION_ENV: undefined })))).toBe(
+      'paystation',
+    );
+    // A production API cannot be in fake mode at all, so it can never send 'fake'.
+    refused(
+      {
+        ...fake,
+        NODE_ENV: 'production',
+        PAYSTATION_IPN_URL: 'https://x.org/api/payments/paystation/ipn',
+      },
+      /fake .* is refused with NODE_ENV=production/,
+    );
+  });
+
   it('never lets PAYSTATION_BASE_URL move sandbox or live to another host', () => {
     expect(
       buildPaymentConfig(sandbox({ PAYSTATION_BASE_URL: PAYSTATION_HOSTS.sandbox })),
@@ -129,6 +149,15 @@ describe('buildPaymentConfig', () => {
   it('needs an account label and an invoice prefix; X and FX are reserved', () => {
     for (const label of [undefined, 'ab', 'Rasel', 'rasel sandbox', 'a'.repeat(33)])
       refused(sandbox({ PAYSTATION_ACCOUNT_LABEL: label }), /PAYSTATION_ACCOUNT_LABEL is required/);
+    // The demo data's label: reconciliation selects the configured label, so a real account may never carry it.
+    for (const config of [
+      sandbox({ PAYSTATION_ACCOUNT_LABEL: 'demo' }),
+      live({ PAYSTATION_ACCOUNT_LABEL: 'demo' }),
+    ])
+      refused(config, /must not be "demo"/);
+    expect(buildPaymentConfig(sandbox({ PAYSTATION_ACCOUNT_LABEL: 'demo-school' })).enabled).toBe(
+      true,
+    );
     for (const prefix of [undefined, '', 't', 'ABCD', 'T-'])
       refused(
         sandbox({ PAYSTATION_INVOICE_PREFIX: prefix }),

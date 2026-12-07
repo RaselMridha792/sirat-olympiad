@@ -21,7 +21,8 @@
 set -euo pipefail
 umask 022
 
-REPO_URL="${BOOTSTRAP_REPO_URL:-git@github.com:RaselMridha792/sirat-olympiad.git}"
+# The repository is public (DECISIONS 2026-11-08): https needs no key. An SSH URL still works, with a deploy key.
+REPO_URL="${BOOTSTRAP_REPO_URL:-https://github.com/RaselMridha792/sirat-olympiad.git}"
 CLONE=/srv/sirat
 STATE=/var/lib/sirat
 ETC=/etc/sirat
@@ -49,7 +50,8 @@ while [ "$#" -gt 0 ]; do
 done
 [[ "$SWAP_GB" =~ ^[0-9]+$ ]] || { echo "bootstrap: --swap-gb must be a whole number" >&2; exit 2; }
 [ "$(id -u)" = 0 ] || { echo "bootstrap: run as root" >&2; exit 1; }
-grep -q '^VERSION_ID="24.04"' /etc/os-release 2> /dev/null || echo "bootstrap: WARNING: written for Ubuntu 24.04"
+grep -qE '^VERSION_ID="(24|26)\.04"' /etc/os-release 2> /dev/null ||
+  echo "bootstrap: WARNING: written for Ubuntu 24.04 and 26.04 LTS"
 
 CHANGES=0
 LEFT=()
@@ -137,7 +139,11 @@ fi
 
 # ---------------- time, memory, updates ----------------
 step "time: UTC with chrony (the monitor's 02:00 UTC digest is 08:00 Asia/Dhaka)"
-if [ "$(timedatectl show -p Timezone --value 2> /dev/null || true)" = UTC ]; then ok "timezone UTC"; else change "set the timezone to UTC" timedatectl set-timezone UTC; fi
+# Etc/UTC is the same zone under its other name (cloud images ship it).
+case "$(timedatectl show -p Timezone --value 2> /dev/null || true)" in
+  UTC | Etc/UTC) ok "timezone UTC" ;;
+  *) change "set the timezone to UTC" timedatectl set-timezone UTC ;;
+esac
 if systemctl is-enabled --quiet chrony 2> /dev/null; then ok "chrony enabled"; else change "enable chrony" systemctl enable --now chrony; fi
 
 step "memory: swap and overcommit (Redis needs vm.overcommit_memory=1)"
@@ -184,17 +190,35 @@ PermitRootLogin no
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PubkeyAuthentication yes'
-  before=$(cat /etc/ssh/sshd_config.d/50-sirat.conf 2> /dev/null || true)
-  put /etc/ssh/sshd_config.d/50-sirat.conf 644 root:root "$SSHD_CONF"
-  if [ "$DRY" = 0 ] && [ "$before" != "$SSHD_CONF" ]; then
+  # sshd keeps the first value it reads, and it reads the drop-ins in lexical order: the file must sort first, or a
+  # cloud image's 50-cloud-init.conf (PasswordAuthentication yes) wins. The name used before this rule is removed.
+  DROPIN=/etc/ssh/sshd_config.d/00-sirat.conf
+  OLD_DROPIN=/etc/ssh/sshd_config.d/50-sirat.conf
+  before=$(cat "$DROPIN" 2> /dev/null || true)
+  [ ! -e "$OLD_DROPIN" ] || { change "remove the old $OLD_DROPIN" rm -f "$OLD_DROPIN"; before=changed; }
+  put "$DROPIN" 644 root:root "$SSHD_CONF"
+  if [ "$DRY" = 0 ]; then
     mkdir -p /run/sshd
-    if sshd -t; then
-      change "reload ssh" systemctl reload ssh
-    else
-      rm -f /etc/ssh/sshd_config.d/50-sirat.conf
-      echo "bootstrap: sshd -t refused the new settings; they were removed" >&2
-      exit 1
+    if [ "$before" != "$SSHD_CONF" ]; then
+      if sshd -t; then
+        change "reload ssh" systemctl reload ssh
+      else
+        rm -f "$DROPIN"
+        echo "bootstrap: sshd -t refused the new settings; they were removed" >&2
+        exit 1
+      fi
     fi
+    # What sshd really does, whatever else sits in sshd_config.d: every run checks it, not only the one that wrote.
+    effective=$(sshd -T 2> /dev/null || true)
+    for want in 'passwordauthentication no' 'permitrootlogin no' 'kbdinteractiveauthentication no'; do
+      if ! grep -qx "$want" <<< "$effective"; then
+        rm -f "$DROPIN"
+        systemctl reload ssh || true
+        echo "bootstrap: sshd -T does not show '$want' in effect (an earlier file in /etc/ssh/sshd_config.d overrides it); $DROPIN was removed and ssh reloaded" >&2
+        exit 1
+      fi
+    done
+    ok "sshd -T: no passwords, no root login, no keyboard-interactive login"
   fi
 else
   left "SSH stays as it is until $USER_NAME has keys: run again with --authorized-keys <file> (no lockout)"
@@ -246,11 +270,17 @@ bantime = 1h'
 if systemctl is-enabled --quiet fail2ban 2> /dev/null; then ok "fail2ban enabled"; else change "enable fail2ban" systemctl enable --now fail2ban; fi
 
 # ---------------- the clone ----------------
-step "the clone in $CLONE (read-only deploy key)"
+step "the clone in $CLONE"
 KEY=$HOME_DIR/.ssh/id_ed25519
-if [ -f "$KEY" ]; then ok "$USER_NAME has an SSH key for GitHub"; else
-  [ -d "$HOME_DIR/.ssh" ] || change "create $HOME_DIR/.ssh" install -d -m 700 -o "$USER_NAME" -g "$USER_NAME" "$HOME_DIR/.ssh"
-  change "make $USER_NAME's deploy key" su -s /bin/sh "$USER_NAME" -c "ssh-keygen -q -t ed25519 -N '' -C sirat-vps-deploy-key -f $KEY"
+SSH_REPO=0
+case "$REPO_URL" in git@* | ssh://*) SSH_REPO=1 ;; esac
+# ~/.ssh first, 700: the pinned known_hosts below would otherwise create it with install's default mode.
+[ -d "$HOME_DIR/.ssh" ] || change "create $HOME_DIR/.ssh" install -d -m 700 -o "$USER_NAME" -g "$USER_NAME" "$HOME_DIR/.ssh"
+# Only an SSH URL needs a key (a read-only deploy key on GitHub); the public repository clones over https.
+if [ "$SSH_REPO" = 1 ]; then
+  if [ -f "$KEY" ]; then ok "$USER_NAME has an SSH key for GitHub"; else
+    change "make $USER_NAME's deploy key" su -s /bin/sh "$USER_NAME" -c "ssh-keygen -q -t ed25519 -N '' -C sirat-vps-deploy-key -f $KEY"
+  fi
 fi
 # GitHub's published SSH host key (GitHub docs, "GitHub's SSH key fingerprints"), pinned, never trusted on first use.
 GITHUB_KEY='github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl'
@@ -259,13 +289,15 @@ if [ -d "$CLONE/.git" ]; then
   ok "$CLONE is a clone"
 elif [ "$DRY" = 1 ]; then
   CHANGES=$((CHANGES + 1))
-  echo "   would clone $REPO_URL into $CLONE (once the deploy key is added on GitHub)"
+  echo "   would clone $REPO_URL into $CLONE"
 elif su -s /bin/sh "$USER_NAME" -c "git ls-remote '$REPO_URL' HEAD" > /dev/null 2>&1; then
   install -d -m 755 -o "$USER_NAME" -g "$USER_NAME" "$CLONE"
   change "clone the repository into $CLONE" su -s /bin/sh "$USER_NAME" -c "git clone -q '$REPO_URL' $CLONE"
-else
+elif [ "$SSH_REPO" = 1 ]; then
   left "add $USER_NAME's public key below on GitHub as a READ-ONLY deploy key, then run bootstrap again:"
   if [ -f "$KEY.pub" ]; then left "    $(cat "$KEY.pub")"; fi
+else
+  left "$REPO_URL cannot be reached from here (network or DNS?); run bootstrap again once it can"
 fi
 
 # ---------------- state, settings, backups, monitor, sudo ----------------

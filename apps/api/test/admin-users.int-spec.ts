@@ -81,7 +81,10 @@ describe('roles', () => {
     const demoted = await sessionFor(env, prisma, { role: 'admin' });
     expect((await list('', blocked.cookie)).status).toBe(200);
     await prisma.user.update({ where: { id: blocked.id }, data: { isBlocked: true } });
-    await prisma.user.update({ where: { id: demoted.id }, data: { role: 'student' } });
+    await prisma.user.update({
+      where: { id: demoted.id },
+      data: { role: 'student', passwordHash: null },
+    });
     for (const who of [blocked, demoted]) {
       expect((await list('', who.cookie)).status).toBe(403);
       expect((await call(env, 'GET', `/admin/users/${who.id}`, who.cookie)).status).toBe(403);
@@ -289,7 +292,7 @@ describe('POST /admin/users/export', () => {
     await prisma.user.createMany({
       data: Array.from({ length: 2_500 }, (_, i) => ({
         email: `${mk.toLowerCase()}.${i}@test.invalid`,
-        passwordHash: 'not-a-real-hash',
+        passwordHash: null,
         name: `${mk} ${i}`,
         role: 'student' as const,
       })),

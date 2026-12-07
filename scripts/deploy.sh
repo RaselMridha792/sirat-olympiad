@@ -147,7 +147,7 @@ if [ "$MODE" = first ]; then
       fail "a $s container of project $PROJECT already exists: --first is only for a fresh host (it never recreates a data service)"
     fi
   done
-  for key in POSTGRES_USER POSTGRES_PASSWORD POSTGRES_DB POSTGRES_APP_PASSWORD DIRECT_URL JWT_ACCESS_SECRET APP_URL; do
+  for key in POSTGRES_USER POSTGRES_PASSWORD POSTGRES_DB POSTGRES_APP_PASSWORD DIRECT_URL JWT_ACCESS_SECRET TOTP_ENCRYPTION_KEY APP_URL; do
     [ -n "$(envval "$key")" ] || fail ".env has no value for $key"
   done
   for f in infra/nginx/certs/origin.pem infra/nginx/certs/origin.key; do
@@ -178,10 +178,13 @@ marker=$(pg "select coalesce(current_setting('sirat.environment', true), '')") |
 [ -z "$marker" ] || fail "this Postgres carries the development marker (sirat.environment): never deploy to a dev stack"
 
 # Exam windows: published exams open within 30 minutes either side of now. A database without the exams table (before
-# the first release) has none.
+# the first release) has none. Demo exams never count (DECISIONS "Demo data"): the demo practice exam stays open for a
+# month, and no student sits it for real. A database from before demo data has no marker column: every exam counts.
 exam_window_open() {
   [ "$(pg "select to_regclass('public.exams') is not null")" = t ] || return 1
-  [ "$(pg "select count(*) from exams where status = 'published' and window_start < now() + interval '30 minutes' and window_end > now() - interval '30 minutes'")" != 0 ]
+  local real=true
+  [ "$(pg "select count(*) from information_schema.columns where table_schema = 'public' and table_name = 'exams' and column_name = 'demo_batch_id'")" = 1 ] && real='demo_batch_id is null'
+  [ "$(pg "select count(*) from exams where status = 'published' and $real and window_start < now() + interval '30 minutes' and window_end > now() - interval '30 minutes'")" != 0 ]
 }
 registration_open() {
   [ "$(pg "select to_regclass('public.settings') is not null")" = t ] || return 1

@@ -17,6 +17,636 @@ One short entry per non-obvious technical or product decision. Newest first. For
 5. **Left to others:**
    - `restore.sh` is L7's (exam): on a fresh cluster, `runtime-role.ts --ensure` runs before `pg_restore`, and the migrate job runs after it.
    - On the shared dev stack the switch needs one window that the lead and Rasel pick, after the first stack turn since L2 has given the role its login. First every root `.env` gets the value and every `apps/api/.env` `DATABASE_URL` through 16432 moves to `sirat_app` (or the owner on 15432); then `$DCD up -d --no-deps pgbouncer` comes last. Apps with L8 already work through the old PgBouncer (checked), so nothing breaks before it (RUNBOOK section 0).
+## 2026-11-11 — Certificate templates and the manual issue (exam C1, moved from core; the lead's approval, core's caps)
+
+1. **What:** an admin keeps one template per certificate type (participation, promotion, winner): a title and a body in English and Bangla, plain text with `{name}`, `{round}` and `{date}`, and up to 3 signatories (name and title in both languages, an optional signature image). One version per type is active. An admin can also issue one certificate to one student with a reason (`POST /admin/certificates/issue-one`), beside core's batch issue.
+2. **Versions, never edits:** an edit makes the next version, and a certificate keeps the version it was issued with (`certificates.template_id`, the type's active version at the INSERT, in issue-one and in core's batch issuer alike). A certificate printed again next year prints the same words. The database holds it: a version cannot be deleted and only `active` may change (trigger); signatories are append-only (`sirat_app` SELECT and INSERT only); an image never changes; one active per type (partial unique index).
+3. **Plain text, not HTML:** core's PDF renderer (C2) lays the text out in a fixed A4 landscape box, so nothing can inject markup and nothing overflows. Only the three placeholders; any other brace, a literal brace and `<` or `>` are refused at save (the shared `certTextProblem`, repeated as a CHECK). Lengths count as printed, worst case, with core's budgets: `{name}` 100 (a longer name is shrunk by the renderer), `{round}` 60 (`rounds.name`'s maximum), `{date}` 30. Title ≤ 120, body ≤ 600, signatory text ≤ 80.
+4. **Signature images:** PNG or JPEG by magic bytes (no WebP, SVG or GIF), ≤ 200 KB, 10–2000 × 10–1000 px **read from the header** before anything decodes it, so a decompression bomb is refused by what it claims; an unreadable header is refused; metadata stripped. One shared helper does it for the book cover and the signatures (`common/image-upload.ts`; the cover keeps its own rules and error codes). The image route is admin only and sends `nosniff`, `no-store` and `Content-Security-Policy: default-src 'none'; sandbox` (lead).
+5. **"Final round" means `rounds.type = 'final'`** (lead). Issue-one fits the type to the round: participation only in the side's first round (no lower `sort_order` on its side), promotion only in a later round, winner only in a final round.
+6. **Issue-one skips the batch's eligibility on purpose:** it is for a student the batch run missed (a late school list, a corrected result). So it is admin only, needs a reason (3–200) and is audited with it (`certificates.issued_one`). The student must be registered and not blocked, and one certificate per (student, type, round) still holds (409 `already_issued`).
+7. **Demo:** demo and real never mix. A demo account gets one only in a demo round, a real account only in a real round (409 `demo_side`). A demo certificate takes the next demo-range serial (`SLO-YYYY-9NNNNN`, under a transaction lock), never the real sequence, and `demo_clear` removes it with the account. Core's batch issue still refuses demo rounds (their certificates come with the demo data). Templates are not demo data: a demo certificate may point at a real template, which nothing deletes.
+
+## 2026-11-11 — Students and ambassadors log in with email + participant ID (owner, 2026-11-10; A2, payments' ID)
+
+- **The decision (Rasel, passing on the client's request):** students and ambassadors log in with their email and the participant ID printed on their admit card, with no password. Admin, manager and jury keep the password, with 2FA for admin and manager. The lead warned that the card is shareable and that the users are minors; Rasel chose this anyway, with the lead's mitigations as conditions.
+- **The mitigations, as built:**
+  - **(a) A random ID:** payments' `registrations.participant_id`, ON + 10 digits from `gen_random_uuid()` + a Damm check digit (DECISIONS "The participant ID").
+  - **(b) No email on the card, and the share image masks the ID:** core's admit card.
+  - **(c) The existing limits, one answer for every miss:**
+    - `POST /auth/login` takes `{email, participantId}` or `{email, password}`, exactly one.
+    - An unknown email, a wrong ID, the wrong kind for the role, or no registration all get one 401, after the same work. The ID is compared in constant time.
+    - Both kinds count against the same limits: 100 failures/min per IP; a pair lock after 10 in 15 min, doubling to 240 min; 50/h per account, past which only IPs that already failed are refused, so nobody locks a student out from elsewhere; an alert at 20 distinct failing IPs; the global spray alert (2,000 failures/min or 1,000 failed emails per 10 min).
+    - A wrong check digit is a typo: 400 before any lookup, never counted.
+  - **(d) Forgot ID:** `POST /auth/forgot-id` mails the ID to the account's own address only. `forgot-password` does the same for a student or ambassador. Both have one per-address cap and the same 204 for everyone. An audit row records that it was sent, never the ID.
+  - **(e) The same session:** the same httpOnly cookies, refresh and CSRF as before.
+- **Passwords:**
+  - Migration `*_participant_login_passwords`: `users.password_hash` becomes nullable; CHECK `users_password_for_staff` keeps one for admin, manager and jury; every student and ambassador hash becomes NULL, and their open reset links are used up.
+  - change-password answers 403 `PASSWORD_NOT_USED` for them, and a reset link of theirs is invalid.
+  - Payments' P2 drops the password from the registration form and adds the reverse CHECK.
+  - There's no transition period: before launch there are only fixtures, testers and demo accounts, all of which have registrations.
+- **The residual risk (accepted by the owner):**
+  - The card is a bearer credential: card + email is a login, and students' emails are often guessable.
+  - The ID is stored in plain text, because the card, the dashboard and the email need it. Read access to the database or a backup (age-encrypted) is a login as any student.
+  - Guessing: 10^10 IDs against the limits above. A 10,000-IP botnet at full rate gets about 1.4·10^9 guesses a day across all accounts, roughly one account a week, and the spray alert fires. Against one chosen account it gets about 10^-6 an hour.
+  - A leaked card stays valid until an admin re-issues the ID (payments' P1b, which also ends the sessions).
+- **Tests and tools:**
+  - The dev fixture students have fixed IDs (`ON99999999012`, `…020`, `…036`; RUNBOOK §0).
+  - The load students' IDs derive from the load secret, so k6 computes them (`loadtests/load-id.js`).
+
+## 2026-11-11 — The admit card page (core A1; the client's mock-up; the lead's approval of 11 Nov)
+
+- **One read, one service:** `GET /admit-card` returns the caller's own registration, details and exam's next round exam. The PDF (A2) reuses it, so the page and the PDF never differ.
+- **The full participant ID shows here only** (the login secret): `no-store`, a copy button with the canonical form, and a keep-private note. Everything shown to others uses the server-masked form.
+- **Share without a dependency:** the share image is drawn in the browser on a canvas (the browser's own Bangla shaping), from the masked ID only, then shared through the device's share sheet or downloaded. Nothing is uploaded.
+- **Group links are content:** `content/groups.ts`, each hidden while empty, https only (`safeExternalUrl`). The offline note (60 minutes at the centre) is the client's text from the mock-up and shows only for an OF ID.
+
+## 2026-11-11 — Admin tables on a phone: secondary columns fold into the first cell (core; the ambassador panel UX pass)
+
+- Below `md` an admin table keeps its first column and its actions; the other columns are hidden (`hidden md:table-cell`) and their facts show as a short line under the first cell (`md:hidden`). Nothing scrolls sideways and the actions stay in reach.
+- Not a stacked "card" mode in the shared DataTable: that would render each row twice, and the dialogs in the action cells (assign, adjust, revoke) twice with them.
+- Applied to /admin/ambassadors, /admin/tasks (both tables) and /admin/teams, and to the ambassador leaderboard. The a11y audit after it: no small targets apart from the skip link (1×1 until focused), and no colour-only focus.
+
+## 2026-11-11 — The ambassador ID card (core; the lead's approval of 10 Nov)
+
+- **On the panel**, for an approved ambassador: the client's mark, "International Sirat Olympiad 3.0", the role, the name, the ambassador code and the date they became an ambassador. Text only, no photo; the shared `IdCard` in @sirat/ui, so the admit card can reuse it.
+- **The participant ID, masked** (lead, 2026-11-11): since 10 Nov the ID is the login secret, and an ambassador card is exactly what ambassadors post to promote their code. So `GET /ambassador/me` returns only `maskParticipantId(...)` ("ON •••• •••• •52": the prefix and the last 2, one random digit and the check digit: the shown check digit rules out about 9 in 10 of the 10^9 completions, so a card leaves about 10^8 candidates; exam's review), the card shows that next to the public SR- code, and the web refuses anything else in that field. The full ID appears only on the admit card page, behind its copy button, with a "keep it private" note.
+- **Print:** "Print card" opens the browser's print dialog, and a print rule in globals.css prints only the card (`body:has(.print-card)`), in its colours. The PDF comes with the shared PDF renderer, which also serves the admit card and the certificates.
+
+## 2026-11-11 — Discount codes (Rasel's decision of 10 Nov; payments D1, the lead's approval and defaults)
+
+1. **What:** an admin makes a code that takes an amount (whole taka) or a percentage (1-99) off the registration fee, with optional limits: total uses, start, end, active. The admin types a code or presses Generate (`DC-` + 8 characters, 40 bits). The lead's defaults, which Rasel may still override:
+   - one promo field takes an ambassador's referral code or a discount code, and one code per registration;
+   - a discount code can be linked to an approved ambassador, and a use then also counts as that ambassador's referral;
+   - the amount to pay never goes below 10 BDT (`MIN_PAYABLE_MINOR`), so there are no free registrations;
+   - a percentage is rounded DOWN to whole taka;
+   - admin only (it changes what registration costs).
+2. **The server prices, once:** `priceWithDiscount` in `@sirat/shared` is the one rule for the start, the retry and the public quote. The start prices the registration itself; the browser never sends a price. The attempt keeps the snapshot (list, discount, amount, code), and so does each payment (`amount_minor` is what PayStation charges).
+   - Retry and resume reuse the snapshot: a fee or code change mid-attempt never moves the price.
+   - At retry only the limit is checked again (the expired checkout lost its reserved use). A code used up meanwhile answers `PROMO_USED_UP` with a plain message: start again without it or with another code.
+   - An attempt made before discount codes has no snapshot and retries at the current fee, as before.
+3. **A use** is a paid payment with the code, or a checkout with it still in progress (initiated or pending, before its expiry): a reserved use. The start counts uses under the code's row lock, so two starts at once never both take the last use. A late payment on an expired checkout (failed or expired → paid) is honoured even past the limit, and shows on the tracking page.
+4. **Kind, value and the linked ambassador lock after the first paid use**; limits, dates, active and the note stay editable. A used code is never deleted, only switched off. The tracking page lists every paid use with the student's name and participant ID, what they paid and what the code took off, with totals.
+5. **Guessing:** the public quote is throttled to 60/min per IP and gives one answer for every miss. Each miss is counted per hashed IP per hour, and ops-check warns (`quote_misses`, a security alert) at 50 misses from one IP in an hour. Admin-typed codes like `SIRAT20` are guessable by design, so RUNBOOK §27 asks admins to prefer Generate for codes that matter.
+6. **Demo data:** `discount_codes` is a demo root (`demo_batch_id`, written only by the loader, immutable). `demo_clear` v4 removes demo codes after the demo forms and payments that used them, and refuses on any mix: `real_forms_on_demo_codes`, `real_payments_on_demo_codes`, `demo_payments_on_real_codes`, `real_codes_linked_to_demo`, `demo_codes_linked_to_real`. v5 (exam's review) adds `demo_forms_on_real_codes`, a demo form that used a real code, beside the demo payments. A real code never links a demo ambassador, and demo codes are read only in the admin API.
+7. **The refund policy** never names a fixed fee ("the fee is shown on the registration form"), so nothing in the legal texts changes now that the amount paid can be lower.
+
+## 2026-11-10 — The round rule: a later round's exam is only for students promoted into it (exam; lead)
+
+- **Decision:** an exam whose round is not its side's first round is visible and startable only to students with a non-eliminated entry in that round. The first round of each side (the real Round 1, the demo's own Round 1 at 101) and exams without a round stay open to every registered student of the category. The rule applies to the list, the waiting room, the start and `nextExamFor` (the admit card), through one predicate (`visibleTo` / `roundOpenTo`).
+- **Why:** the admin may attach an exam to any round, and the knockout method is still open (a later-round quiz is possible). Before this, such an exam was open to every student, eliminated ones included. Found while reviewing `nextExamFor` (#29).
+- **How:** `ExamConfig.roundGated` (cached) is true when a round with a lower sort_order exists on the same side. The student's non-eliminated round entries are read only when a gated exam is in question, so the Round 1 start surge pays no extra query. A config cached before the deploy counts as open for at most 60 s.
+
+## 2026-11-10 — The ambassador leaderboard (core; the lead's approval of 10 Nov, the client's priority on the ambassador panel)
+
+- **Who sees it:** ambassadors (their own side: demo data never ranks with real) and admins (the admin ambassadors list's "most points first"). Not students, not the public.
+- **What it shows:** place, name, institution, points and rank tier, as the exam board shows names (OPEN-QUESTIONS #10). The caller's own row is marked, and their place shows even off the page. No id, contact, code or referral list.
+- **How it ranks:** the point ledger's sum; equal points share a place (1, 2, 2, 4), then by name. Approved, unblocked ambassadors only.
+- **Freshness:** cached for 60 s per side with a single-flight lock, dropped at once by core's own point and membership writes; the referral sweep's new points show within the minute.
+
+## 2026-11-10 — The participant ID (Rasel's decision of 10 Nov, the client's request; payments P1, the lead's review)
+
+1. **What it is:** every registration gets a participant ID, printed on the admit card. Together with the email it becomes the student's and ambassador's login (A2 builds the login; admins, managers and jury keep password + 2FA). The owner chose this knowing the risk: the ID is printed on a shareable card, and the students are minors. The lead's conditions are the mitigations:
+   - random, never sequential;
+   - never the email on the card;
+   - the shared image masks the ID (core);
+   - the login limits apply (A2);
+   - "forgot ID" goes only to the registered email (A2);
+   - an admin can issue a new ID (payments P1b, before launch).
+2. **Format:** `ON` + 10 random digits + 1 Damm check digit, 13 characters (e.g. `ON48210937552`).
+   - `ON` is online. `OF` is reserved for an offline mode, which does not exist yet; the prefix is not part of the secret.
+   - The check digit catches every single-digit typo and every adjacent swap without a lookup, so a typo costs nothing (A2's login refuses it before counting an attempt).
+   - Longer than the client's mock-up (`ON002847`) on purpose. With A2's limits (10 failures per account and IP in 15 minutes, 50 per account per hour, 100 per IP per minute, an alert at 20 failing IPs on one account), a targeted guess stays near 10⁻⁶ per hour. A 10,000-IP botnet spraying many accounts at full rate gets about 0.14 accounts a day; with 9 digits it would be ten times more.
+3. **The database draws it:** `registrations.participant_id` has DEFAULT `gen_participant_id()`, with digits from `gen_random_uuid()` bits (`pg_strong_random`; never `random()`, a PRNG). The function draws again while the value is taken, and UNIQUE stays the backstop. It is NOT NULL, with CHECK `participant_id_check` (format plus check digit).
+   - Every insert path gets one without naming the column: settlement, the fixtures, the demo loader and the tests.
+   - Existing rows were backfilled one at a time in the migration.
+   - `@sirat/shared` mirrors the rule (`isParticipantId`, `normalizeParticipantId`, `formatParticipantId` "ON 4821 0937 552"); an int test checks SQL and TS against each other.
+4. **Where it shows:**
+   - `GET /registrations/me` (the dashboard, core's admit card);
+   - the result page (`GET /registrations/current`), only for 24 hours after completion, because the reg cookie can outlive the visit on a shared computer;
+   - a confirmation email at settlement (`registration-confirmed.<registrationId>`).
+   The email carries a credential on the owner's choice, and says to keep it private. The ID is never logged or written to the audit.
+5. **Next:**
+   - P1b (built): the admin "issue a new ID", `POST /admin/users/:id/participant-id` with a reason. One transaction draws the new ID (same prefix), ends every session (A2's `endSessionsOf`), and audits the reason and the session count. The new ID goes only to the student's email; the admin never sees it, and nothing logs it. Access tokens already issued live out their TTL, as with "log out everywhere";
+   - P2 (built): the registration form without a password, shipped with A2's login. The DTO, the stored form and settlement carry no password (settlement ignores a hash an older form still has), and the wizard's first step asks only name, mobile and email. Migration `*_registration_no_password` clears any student or ambassador hash written in between, scrubs the hash from stored forms, and adds `users_no_password_for_students`, the reverse of A2's staff rule;
+   - the RULEBOOK line comes in A2's login PR.
+6. **Admin views show it masked** (the lead, 11 Nov): since the participant-ID login, the ID is a credential, so an admin page never gets it in full. The server masks it (`maskParticipantId`, core's helper: the prefix and the last 2 characters), and the web accepts only that shape (`MASKED_PARTICIPANT_ID_PATTERN`). The first such view is the discount-code uses table (payments D2). The full ID appears only on the admit card page, the result page at issue and the email. An admin search by ID, if ever needed, matches the typed ID on the server and never displays it.
+
+## 2026-11-10 — A global failed-login alert, the defence against spraying (lead; A2, part of the participant-ID login)
+
+- **Why:** students and ambassadors are to log in with email + participant ID (owner, 2026-11-10; docs/plans/PARTICIPANT-LOGIN-PLAN.md). The per-account limits stop guessing on one account, but not a spray: one guess on each of many accounts.
+- **Decision:**
+  - Every failed login also counts across all accounts in the cache Redis (`login-spray.ts`, inside the limiter's failure script): failures per minute, and distinct emails failing within 10 minutes (a HyperLogLog of the email hashes per minute; no email in a key).
+  - At 2,000 failures in one minute, or 1,000 different emails within 10 minutes, the API raises a security alert at once (`login.failure_burst`, `login.spray`; once per 10 minutes each). ops-check warns (`login_failures`) while either holds, so the alert repeats hourly.
+  - Nothing is refused for it: blocking everyone would hurt an exam morning more than a spray does.
+- **The numbers:** 25k students with a peak of 1,300–3,800 at once (02-SYSTEM-DESIGN) fail a few hundred times per 10 minutes. The thresholds leave about five times that, and a wrong check digit is refused before any count.
+
+## 2026-11-10 — The client's logo mark, favicon and gold; the draft banner hidden (Rasel; the lead, sessions not running)
+
+- The client sent its colours and logo files: primary `#007a48` (already ours), secondary `#ec9d19`. `gold-500` changes from the old site's `#ed9d19` to the client's `#ec9d19`; every gold use follows through the tokens.
+- Logo files: only the mark (`favicon.ico`, `icon-512.png`), no wordmark. The favicon and the app icons (`app/favicon.ico`, `app/icon.png`, `app/apple-icon.png`) and the public header and footer use it. The header puts it on a white tile, because its green disappears on the deep-green shell. The dashboards keep their letter tile until a wordmark or SVG arrives.
+- The visible draft banner is hidden (`site.showDraftNote = false`, owner). The pages keep `noindex` while `site.placeholder` is true, since facts are still to confirm.
+- Who: Rasel asked for it now while the sessions were not running, so the lead made this one small change (one-time exception to "the lead writes no product code").
+
+## 2026-11-09 — Demo data: core's services keep the two sides apart (core; the lead's approval of 9 Nov)
+
+Phase 2 of the demo data (exam's #22) adds demo tasks and demo rounds (101–110). Core's services keep real and demo apart on top of the markers; a side is `demo_batch_id IS NULL` or not.
+
+1. **Tasks:** a demo task goes only to demo ambassadors and a real one only to real ones, all or nothing (409 `task_side_mismatch`). The trigger `task_assignments_same_side` backs it whoever writes.
+2. **Rounds:** no real round is added and no promotion runs while demo rounds exist (409 `demo_rounds_present`; demo data is pre-launch only, so this never blocks the season). Underneath, as defence in depth, create's `after_final`, the 10-round limit and max + 1 count real rounds only, a promotion's next round is the next real one, and its exam source is never a demo exam (Phase 1 put the demo Round 1 exam on the real Round 1: a real promotion then got `ambiguous_source`, or would have promoted demo accounts).
+3. **Student reads:** `/rounds/me` and the profile's current round follow the viewer's side (a demo account's Round 1 is the demo one). The trigger `round_entries_same_side` keeps every entry on its account's side.
+4. **Jury:** a judge goes only on a round of its side (409 `jury_side_mismatch`); the candidates follow the round's side; a judge's rounds, entries and scores are its side's only (the other side is 404).
+5. **Certificates:** no issue run on a demo round (409 `demo_round`); a real run leaves demo accounts and demo exams out, and a demo exam never makes Round 1's results count as published. The public check answers a demo certificate with `demo: true`, and the page says "Demo certificate, not a real award" (lead: a client demo should not look broken, and the public must never read it as genuine).
+6. **Admin:** the lists of rounds, tasks, proofs, teams, ambassadors and certificates mark demo rows with a "Demo" badge; admin stats count the real second round and final first, a demo one only while no real one exists.
+
+## 2026-11-09 — Secrets are generated as hex, so the placeholder check never refuses a real one (A2; the lead's flaky-test report)
+
+- **Why:** the check refuses a secret containing a placeholder word (`fake`, `xxxx`, `example`…, case-insensitive). A random base64 value contains one by chance about 1 in 10,000 times (`FaKe`, `xxxx`). That made `env.spec.ts` flaky (exam's #18 CI), and it could refuse a real production secret at boot.
+- **Decision:** every "generate one with" (the API's messages, both `.env.example`s, the RUNBOOK, CI) now says `openssl rand -hex 48` for `JWT_ACCESS_SECRET` and `openssl rand -hex 32` for `TOTP_ENCRYPTION_KEY`. Each placeholder word has a letter outside 0-9a-f, so a hex value never matches; a test keeps it so for any new word. The refusal says that a random base64 value can match by chance.
+- **Not chosen:** matching whole words only. It would let through glued placeholders (`changemeplease`, `fakesecret…`), which is what the check is for. Secrets already set (base64 included) passed the check at boot and stay valid.
+- **Tests:** a random base64 secret in a test is redrawn until no placeholder word matches; the 2FA integration suites' key is hex.
+
+## 2026-11-08 — Demo data, loaded and removed with one click (exam; Rasel's order of 8 Nov, the lead's approved conditions, A2's review)
+
+1. **Two marks, both needed.** The roots (users, exams, announcements) carry `demo_batch_id`. Only the loader writes it, at insert, and a trigger refuses any change. Every inserted row is also registered in `demo_records`. `demo_clear` treats a row as demo only when it is registered AND marked, so a forged registry row, or the session setting alone, deletes nothing real. The exam marker is the column, not the title (lead: a stronger marker).
+2. **`demo_clear` is the only way out** (SECURITY DEFINER, EXECUTE for `sirat_app` only). It locks the batch: `demo_clear_busy` while loading. If real rows use demo rows, it refuses with `demo_clear_blocked` and the counts per kind, and never cascades into real rows. It also removes what demo accounts did after the load. The guarded triggers let a DELETE through only inside it, for a demo root's rows.
+3. **No mixing at the endpoints.**
+   - A demo account sees and starts only demo exams, and a real account only real ones (the other side's exam: the same 404).
+   - A team takes no member from the other side.
+   - The leaderboard follows the viewer's side, so a real student never sees the demo board, not even as the default.
+   - A demo ambassador's code is refused at registration (payments).
+   - No email goes to the demo domain: dropped at enqueue and again in the worker. Every path that sets an email refuses the domain (the registration form, `create-admin`).
+4. **The switch is an env var** (`DEMO_DATA_ALLOWED`, default false), so a session cannot turn it on. It gates **loads only**: a removal always works, so demo data never outlives the switch. The prelaunch check fails while the switch is on or any demo row, batch or demo-domain account exists. Loads also stop while payments run live or real money was taken (payments' `paymentsAllowDemo`), checked at the click and again inside the load transaction.
+5. **One transaction, one queue job, one batch.**
+   - The generators run in dependency order inside one transaction: all or nothing.
+   - The results of the batch's closed exams are built and published after the commit, with the exam worker's own code. The layouts and scores come from `drawLayout` and `scoreAnswers`, so the review and the leaderboard agree.
+   - The job is idempotent (a retry skips what committed). The card's counts are read from the database.
+   - The CLI runs the same steps for the VPS.
+   - Load and remove need an admin session that proved the second factor (`@TwoFactorAlways`).
+   - Each step is audited (`demo.load_requested`, `demo.clear_requested`) and raises an ops alert (`ops.demo_loaded`, `ops.demo_cleared`).
+6. **One password per batch**, 16 random characters, shown once in the load answer (or the CLI's output). It is stored only as the argon2id hash, which travels in the job data: removed when the job ends, and kept a day on a failure. Since the participant-ID login (A2, 2026-11-11) it is the demo **jury's** only: demo students and ambassadors get no password (`users_password_for_staff`) and sign in with their email and participant ID. The card and the CLI list a few demo logins with their IDs: admin only, this batch's rows only, `no-store` (the lead, 2026-11-11; demo IDs are demo data). Demo students without a registration (they show the unpaid states) have no ID and so no login: the card only counts them. **This full ID on an admin page is a deliberate exception** to the rule that admins see only the masked ID (2026-11-10 "The participant ID"): it holds only for demo accounts on `@demo.sirat.invalid`, this batch's rows, and is never a pattern for real accounts.
+7. **A lost job never blocks the launch** (A2's review): a batch still `loading` or `clearing` 15 minutes after its last change (`DEMO_STALE_MINUTES`) counts as abandoned. It can be removed like a failed one, and a late job then does nothing. Load and remove are limited to 10 per admin per hour each. A load refuses an existing batch before it hashes a password.
+8. **Phase 2 roots** (lead's approval D1 and D3; core's approval): `admin_tasks` and `rounds` carry the root marker too, under the same rules (written only by the loader, immutable, registry AND marker; the admin DTOs refuse the field). `demo_clear` v3 removes demo tasks and rounds after everything on them. It refuses while a real row sits on one: an assignment, points, an entry, an exam, a jury assignment or a certificate. A run from or into a demo round is a demo run. `certificate_serial_seq` stops at 899999, so the demo serial range `SLO-YYYY-9NNNNN` never meets a real one; demo rounds order in 101–110, real ones in 1–10 (A2's review), so they never share a sort_order. Demo data has its own Round 1 (101), video round (102) and final (103), and no demo row references a real round (lead): a demo exam or run there would hold the real round's slots, e.g. the one promotion per round and category. Core's services keep real and demo apart on top of this (core's guards PR).
+9. **Phase 2 generators** (lead's approval D2, D4, D5; core's and A2's reviews): the demo's own rounds 101–103 (Round 1, video, final), refused beside any real round after Round 1 (`real_rounds_present`); the promotion, the video round with the jury and the certificates run in a second transaction after the results are published, writing rows as the services write them; ambassadors, referral and task points, tasks and teams in the load transaction after payments. **Change from Phase 1:** the demo Round 1 exam no longer belongs to the real Round 1 but to the demo Round 1, so no demo row holds a real round's slots (core found that a real promotion would otherwise meet `ambiguous_source` or `already_promoted`).
+
+## 2026-11-08 — Demo payments stay out of the money flow (payments' part of exam's demo data; lead)
+
+1. **One label, two markers:** demo payments carry `gateway_account = 'demo'` (`DEMO_ACCOUNT_LABEL`) and `gateway_env = 'demo'`. Either one keeps a payment away from PayStation (`isDemoPayment`):
+   - reconciliation and the late watch select only the configured label, and now also skip `gateway_env = 'demo'`;
+   - the verifier returns `demo` first, with no status call, no event (payment_events is append-only) and no account-mismatch alert;
+   - admin re-check and reconcile answer 409 `DEMO_PAYMENT`;
+   - payment.config refuses `PAYSTATION_ACCOUNT_LABEL=demo`.
+2. **`payments.gateway_env`** records the PayStation environment at start (`sandbox`, `live`, `fake`) or `demo`. Labels alone cannot tell sandbox money from real money (rasel-sandbox-vps, test-fake, load-fake…). Existing rows became `sandbox`: no payment had ever been started live. The default exists only for that backfill and is dropped in the same migration (lead's fail-closed note): a future write path that forgot the column fails loudly instead of making a live payment look like sandbox money.
+3. **The load guard** (`paymentsAllowDemo`): demo data is refused while `PAYSTATION_ENV=live`, and once a paid `live` payment exists. Sandbox, fake and demo payments never count: none moved money. Registration may stay open (lead).
+4. **The marker email domain** (`DEMO_EMAIL_DOMAIN`, `@demo.sirat.invalid`): the registration form refuses exactly that domain, so a real attempt, and the account its payment makes, can never carry it.
+5. **Demo payments get no events:** `payment_events` cannot be cleared, so demo data never writes to it. A demo "refund" is a paid payment with review reason `refund_reported`; the `refunded` status is never entered.
+6. **The generator** (`payments/demo/payments.demo.ts`, in `DEMO_GENERATORS`): every demo ambassador is a paid, registered student, because approval needs a registration. Of the students, 80% are paid, 2% paid with `refund_reported`, 5% failed, 5% expired and 3% pending (started minutes ago); the rest never paid. Free-book orders go to 60% of the plain paid ones, all `confirmed` and never shipped. A demo payment never has a checkout link, so nothing can resume or watch it. Rows go in by bulk insert through the load transaction, with no audit rows, emails or PayStation calls, and every row is registered for `demo_clear`.
+7. **A demo account's promo code is unknown at registration** (`PROMO_INVALID`, nothing stored). A real form pointing at a demo account would make `demo_clear` refuse (`demo_clear_blocked`); the marker never changes, so a check at start is enough (A2's review).
+
+## 2026-11-08 — The public site is multi-page (owner, via the lead; core)
+
+- **Decision:**
+  - The homepage becomes an overview: the hero, a short intro, a card per topic page, the dated milestones and last season's numbers.
+  - Each topic has its own page, Bangla at `/…` and English at `/en/…`:
+    - `/how-to-take-part`: groups, registration steps, what you get, the exam rules;
+    - `/rounds`: the rounds, the final, the roadmap, results;
+    - `/prizes`: the prizes, the counts per group, certificates;
+    - `/syllabus`: the books, the questions, where to get the books.
+    - Part 2 adds:
+      - `/ambassador`: the programme and how it works in the system (promo code, referrals counted on a successful payment, points and level, approved tasks, teams; a code never changes the fee);
+      - `/gallery`: last season's numbers; the album once the client's link arrives;
+      - `/faq`: in five groups;
+      - `/contact`: email, social, what helps us answer; no form, since there's no backend for it.
+  - The header's second row is the main menu (`MENU_PAGES` in content/site.ts, `aria-current` on the page), a native `<details>` "Menu" on phones (no JavaScript needed); the footer is a site map.
+- **Content rules:**
+  - The texts are the client's PDFs, with the old site where the PDFs are silent.
+  - How the system works comes from the system: the exam rules are exam's terms, word for word.
+  - Facts with numbers live in `content/*.ts`; the contested ones are "to confirm" there and listed in the PR. Among them: the prize counts per group and the 12-lakh total, from the old site only.
+  - Not shown, because neither the PDFs nor the system have them: the old site's points-to-cash, its application form, SMS results.
+- **Who:** Rasel (owner, 2026-11-08), passed on by the lead; built by core.
+
+## 2026-11-08 — The client's brand colours, from one place (owner, via the lead; core)
+
+- **Decision:**
+  - The brand is the Sirat Olympiad green and gold. The scales come from the client's old site (green-600 `#007a48`, its theme colour; gold-500 `#ed9d19`), to confirm with the client.
+  - `packages/ui/src/styles/tokens.css` holds the scales and maps them to the semantic tokens:
+    - primary = green-600;
+    - secondary = green-800;
+    - accent = gold-500 (new; `accent-strong` gold-800 for gold text);
+    - shell = green-950.
+    The neutrals stay slate.
+  - On the deep-green shell, text and small icons are gold: green on it reads 3.3:1, gold 8.1:1.
+  - A test fails on any raw colour or palette class outside tokens.css (`apps/web/src/design/no-raw-colours.test.ts`). The contrast test checks every brand pair.
+- **Why:** Rasel asked for the client's colours, controlled globally. The components already used only semantic tokens, so the dashboards follow without code changes.
+- **Not here:** A2's maintenance page and the email templates have their own inline colours (reported; the lead queues them).
+- **Who:** Rasel (owner, 2026-11-08), passed on by the lead; built by core.
+
+## 2026-11-08 — The admin 2FA requirement is a setting (A2; Rasel's request of 3 Nov, the lead's design)
+
+- **Decision:** whether admins and managers MUST prove a second factor on the admin pages is the settings row `two_factor_required_roles`, a JSON array within `["admin","manager"]` (default both; a CHECK in `20261108000000_two_factor_required_setting` refuses anything else; the seed inserts the default only while the row is missing).
+  - **Enrollable** (2FA on, role admin or manager; in code) drives the login's code step: an enrolled account **always** gets it, also while the requirement is off.
+  - **Required** (enrollable and named in the row) drives only the guard's 403 `TWO_FACTOR_REQUIRED` and the `required` flags of `GET /auth/2fa` and `/auth/me`.
+  - Switching it never deletes or changes an enrolment, a secret, a recovery code or a session, and needs no logout.
+- **Fail closed:** a missing or unreadable row, or a failed read, counts as both roles required. A failed read is not kept.
+- **Read path:** `TwoFactorRequirement` keeps what it read for 5 s per replica (`REQUIREMENT_CACHE_MS`); concurrent callers share one read. The guard awaits it only after the cheap checks (no `tfa`, a route naming admin or manager, not `@TwoFactorOptional`), so students and proved sessions never wait for it.
+  - The web follows its `/auth/me` cache (30 s): after switching on, an unproved admin page may show the error state for up to about 35 s before the redirect to `/admin/security`. The API refuses at once (5 s at most on other replicas).
+- **Changing it:** `PUT /admin/security/two-factor-requirement` (admin only) with `{ roles, expected, reason, code }`.
+  - It is `@TwoFactorAlways()`: the guard demands the proof even while the requirement is off, so switching it back on (or off) always takes a proved session. The routes test pins it as the only such route.
+  - The admin reset's step-up: the acting admin's own current code under the login limits, the role re-read from the database.
+  - One transaction with the code's use: the row locked, `expected` compared (409 `TWO_FACTOR_REQUIREMENT_CHANGED`), the value, the audit row `security.two_factor_requirement_changed` with the reason. Then the local copy is dropped and the alert `two_factor.requirement_changed` names the actor and from → to only.
+  - The generic `PUT /admin/settings/:key` keeps refusing the key (404; a test pins it).
+- **Break-glass:** `admin:2fa-requirement --roles "admin,manager" | --roles "" --reason "…"` (DB and both Redis, no TOTP key), audited with `via: 'cli'`, the same alert. The replicas follow within 5 s.
+- **Prelaunch:** `scripts/prelaunch-check.sh` FAILs while the row lacks admin or manager (a missing row passes). `scripts/test/prelaunch-2fa-requirement.test.sh` runs that function on a throwaway Postgres in CI's checks job, so a line that always passed would be caught.
+- **Choices the design left open (A2):**
+  - A change to the current set answers 200 and writes nothing: no audit row, no alert (the code is still used).
+  - A 409 rolls back the code's use with everything else, so the same code works after a reload.
+  - The GET answers also while 2FA is off (`available: false`); only the PUT answers 503 there.
+  - The web shows the card only to an admin whose session proved the code, and only while 2FA is on; a failed read shows a note in the card, not an error page.
+- **Why:** Rasel wants to test the site before go-live without the code on every admin page, and switch it back on without anyone enrolling again. A setting with an audited, step-up switch keeps that reversible and visible; the prelaunch line keeps it from staying off at launch.
+- **Who:** A2, on the lead's approved design.
+
+## 2026-11-08 — The repository is public; its history no longer holds reference/ (Rasel; the lead ran the move)
+
+- **Why:** GitHub Actions stopped on the private repository (a failed payment and the spending limit). A public repository runs CI for free.
+- **History:** rewritten with `git filter-branch`, removing `reference/` only: the old Zero Olympiad's code and its bug audit, a third party's live code that must never be public.
+  - Trees are otherwise identical: the same 876 commits, authors and messages, each with a new SHA. Main `ae8b06f` is the old `da934fc` without `reference/`.
+- **Archive:** the old history, its PRs up to #87 and the lead's notes stay in the private `RaselMridha792/sirat-olympiad-archive`.
+- **New numbering:** public PR numbers restart: #1 is the old #87, #2 the old #80, #3 the old #64 (L8).
+- **reference/ is local-only:** git-ignored on main, kept at `G:\sirat-reference` and in the archive. CLAUDE.md's rule stands: a read-only specification, never copied blindly.
+- **Main is protected:**
+  - the four CI checks are required, and a PR;
+  - no force push or deletion;
+  - secret scanning and push protection on;
+  - workflows from fork PRs need approval.
+
+  This supersedes A1 #18, "CI is advisory on main".
+- **Never push an old-history commit.** Before every push: `git merge-base --is-ancestor 7587f2f HEAD` must fail (an old-history commit is the ancestor).
+- **Commit emails are public now.**
+- **The VPS clone** fetches `origin` over https; no deploy key is needed. `bootstrap.sh` clones over https by default; an SSH `BOOTSTRAP_REPO_URL` still makes a read-only deploy key.
+- **Who:** Rasel decided; the lead ran the filter and the move; A2 recorded it.
+
+## 2026-11-08 — Accessibility and performance pass: public pages and the student dashboard (core; the lead approved the fixes)
+
+- **Measured** with Chrome through the repo's CDP driver (no new dependency, no Lighthouse):
+  - the public pages on the live VPS and on a local production build;
+  - the student dashboard as a fixture student on a throwaway database;
+  - phone runs: 390 px, 4× CPU, slow 4G;
+  - a DOM review: contrast over the real backdrop, names, labels, landmarks, headings, ids, target size;
+  - a keyboard Tab walk.
+  - Clean: 0 contrast failures, 0 unnamed controls or unlabelled fields, one h1 per page, no CSP violation.
+- **Fixed:**
+  - nginx gzips Next's RSC payloads (`text/x-component`; an RSC payload is 41.8 KB raw, 7.6 KB gzipped);
+  - a `SkipLink` (`@sirat/ui`) is the first Tab stop of PublicShell and AppShell, jumping to `main#main` (WCAG 2.4.1);
+  - `AuthSplitLayout` is the auth pages' `<main>`;
+  - form fields show focus as border plus ring;
+  - the footer nav has its own name;
+  - core's 20 px text links are 24 px (WCAG 2.5.8);
+  - the certificate check page sets `lang`;
+  - a language's own name ("বাংলা" on an English page) is drawn in `--font-system`, so English pages at phone and desktop widths no longer download the Bangla web font (≈106 KB). At 800 px Chrome still loads it although no rendered node uses it; noted, not explained.
+- **Deferred, together, to the font PR:**
+  - The hero's fade-in holds back the LCP (VPS desktop: FCP 1.10 s, LCP 2.07 s).
+  - Removing it alone made the font swap visible: phone `/en` CLS went from 0.016 to 0.143.
+  - So the fade stays until the fonts are preloaded with metric-matched fallbacks (`next/font/local` on the fontsource files, built into Next). That PR removes both causes.
+- **Not code:**
+  - TTFB of 600–840 ms on the VPS: Cloudflare, LAUNCH-PLAN.
+  - JS of 146–163 KB gzip, about 125 KB of it React and Next.
+  - `<html lang="en">` on Bangla pages: per-language root layouts, Phase D.
+  - The old brand in the auth and dashboard titles: waits for the owner's brand decision.
+- **Who:** core; the lead approved the fixes (2026-11-08) and the split of the font work.
+
+## 2026-11-03 — The page CSP is enforced; a checkout's gateway decides its scheme (A2; L3's condition, the lead's proposal A)
+
+- **The page CSP is enforced** (`infra/nginx/security-headers.conf`), no longer Report-Only.
+  - L3's condition: payments' wizard e2e passes under it with no violation, the full round trip (wizard, the fake gateway's checkout, callback and IPN, result page, login, and a failed checkout retried).
+  - CI's docker job runs that e2e through nginx on every PR. The fake listens on 127.0.0.1:18090 for that step only.
+  - **A violation in production:** rename the header to `Content-Security-Policy-Report-Only` and reload nginx.
+- **Start, retry and resume answer `gateway`.**
+  - `'paystation'` is followed over https only, in every build. `'fake'` may be http.
+  - The API says `'fake'` only in fake mode (`checkoutGateway`), which `buildPaymentConfig` refuses with `NODE_ENV=production`, so a live or sandbox API never sends it.
+  - **Why:** the web's old rule allowed http only outside a production build (`NODE_ENV` inlined at build time). The fake's http checkout therefore failed in CI's production-built web, and the CSP proof never reached the gateway.
+  - The new rule follows the API's mode instead of the build, and loosens nothing in production. An answer without `gateway` (an older API during a deploy) counts as `'paystation'`.
+- **One helper:** `goToCheckout` is the only way to a checkout: the wizard's start, retry and continue, and the result page's "Try again". A test checks that no component navigates by itself.
+- **Who:** A2, on the lead's proposal A. It touches payments' files (registration.service, registration-api.ts, RegisterWizard, PaymentResult, 06-API), for payments to review when back.
+
+## 2026-11-03 — Pre-launch security sweep: four small fixes (A2; the lead's sweep, read-only first)
+
+- **`/api/ready` stays public** (the uptime monitor polls it by keyword), but each replica answers from a check at most 1 s old (`READY_CACHE_MS`). Concurrent probes share one check. A flood costs one database round trip and two Redis pings a second per replica, not one per request. The answer keeps `no-store`, and a failed check is logged once, not once per request.
+- **The login's code step (`POST /api/auth/2fa/verify`) is in nginx's auth zone**, with login and the email-link endpoints: one bucket per client for every endpoint that takes a credential. The API's own caps stay: 5 attempts per challenge, the login limits.
+- **`Permissions-Policy: camera=(), microphone=(), geolocation=()`** on every page nginx serves. No page uses them, the exam room included.
+- **The judges' blindness test** checks every identifying field of the students: name, user id, email, phone and institution.
+- **Not changed:** judges sign in without 2FA (the design covers admins and managers); it is on Rasel's list for later, with "not required" as the default.
+- **Who:** the sweep and its fixes by A2; the lead chose which to fix and how.
+
+## 2026-11-03 — Public pages Bangla-first; the homepage and About as a first draft (owner, via the lead)
+
+- **Decision:**
+  - **Routes:** every public page is Bangla at its path (`/`, `/about`, `/privacy`, `/terms`, `/refund-policy`) and English under `/en`, one rule for all (core plan D4). Old `/bn` links get a temporary redirect to the same page (`next.config.mjs`). `hreflang` alternates on every page.
+  - **The homepage and About are built now** as a first draft from the client's two PDFs. The PDFs win over the old site; the old site's About text is used where the PDFs do not contradict it (the purpose and the five goals). This overrides CLAUDE.md §1b's "public site only after the design is confirmed" for these two pages only. The policy texts are exam's (#80).
+  - **One source per fact, each "to confirm" with the client:**
+    - the name and the season line in `content/site.ts` (`site.name.bn/en`, `site.season`); the homepage, the shell, the page titles and the legal texts read it;
+    - dates, the knockout method, the qualifiers, the social links, the album URL and the offline flag in `content/home.ts`;
+    - the team flag in `content/about.ts`;
+    - the texts in `i18n/messages/home.ts` and `about.ts`;
+    - the fee and the open state from the API.
+  - **Hidden until confirmed:** offline participation, the album link (empty URL), the advisory board and the convenor team. Left out: the registration check by SMS, the advisers, the sponsors. The two groups are content only (the system's categories question is with the owner).
+  - **ﷺ** is one key (`homeMessages.brand.honorific`), drawn with a system Arabic font stack (`--font-arabic`, no font package). It rendered well in Chrome on Windows; the plain fallback "(সা.)" is a one-key change. A `{saw}` token in a message marks its place, rendered by `<WithHonorific>` (plain text, no HTML).
+  - **New in `@sirat/ui`:** `Section`, `Timeline` (dates and steps), `Accordion` (native `details`/`summary`, no script), `BigStats`, `StarMark`, `GeometricPattern` and `StarOrnament` (inline SVG geometry in `currentColor`), `Honorific`/`WithHonorific`; the tokens `--font-arabic` and `--animate-rise` (used only behind `motion-safe:`).
+  - **Look:** our own design, never the old site's layout. Geometric and arabesque motifs only: **never a depiction of the Prophet ﷺ or any prophet**.
+- **Why:** the client needs a draft to react to, and its readers are Bangla first. Static server-rendered pages, no new dependency, no HTML from strings.
+- **Who:** Rasel (owner, 2026-11-03), passed on by the lead; built by core.
+
+## 2026-11-03 — The admin exam preview draws like a start and writes nothing (D2, P1; exam session, the design the lead approved)
+
+1. **`GET /admin/exams/:id/preview`, admins only:** one sample draw, made with the same `drawLayout` and `renderQuestions` that a student's start uses. A preview cannot drift from what students see. The correct positions use the key in effect (E7b).
+2. **Nothing is written:** no attempt row, no Redis checkpoint, no cache, no audit row (it is a read, like `GET /admin/exams/:id`, which already carries the keys). Each call is a new draw; the page's "Draw again" is a refresh. A test counts attempts, audit rows and `exam:att:*`/`exam:ckpt:*` keys before and after, and checks that the response carries no attempt id, receipt, request id, token or option key.
+3. **A short pool:** a draft shows what it has, with an "n of m questions" note (lead's pick b). A published exam always has its full pool (the publish rule), so a short one is refused like a publish (`question_count`).
+4. **The web reuses the student's look:** `QuestionCard` and the question-number list moved out of `ExamRoom.tsx` first, as a refactor with no behaviour change. The preview has no controller, timer, checkpoint, submit or violation listeners. "Show answers" is off by default and shows the correct option on its own line, so the student card is not changed for it.
+
+## 2026-11-01 — PayStation sandbox on the production VPS, once, before launch (Rasel; payments, lead)
+
+1. **A one-time exception to PAYMENTS-PLAN D8 and §13.1** (sandbox payments never on the production database; the test account never points at production). Rasel gave the go so that the sandbox could be tested through the real nginx, TLS and a public HTTPS callback.
+2. **The condition:** the production database is started again from an empty volume at the launch deploy, which the owner confirms then because it is destructive (RUNBOOK §9 has the check).
+3. **Marked test data:** the account label `rasel-sandbox-vps`, `TV…` invoices, and `TEST SBX nn` students with `@test.invalid` addresses and the agreed phone list. Never deleted by hand.
+4. **Results** in `docs/paystation/SANDBOX-E2E.md` and the checklist. Rasel's pre-KYC panel has no IPN URL field, so the IPN (S9, S20) remains for the client's account.
+
+## 2026-11-01 — Certificates without the PDF (core C6c-1; the C6 plan, the lead's notes, owner Q4 defaults)
+
+1. **Issuing is a queue job** (DO 8): the admin asks, the API answers 202 with how many qualify now, and the worker runs one idempotent `INSERT … SELECT … ON CONFLICT (user_id, type, round_id) DO NOTHING`. It is on a new `certificates` queue (C6c-2's render joins it), in `ops-check` like the others.
+2. **Who gets which** (Q4 default):
+   - participation: on Round 1's published snapshot, from **published** exams only (as for promotion, an archived exam is retired);
+   - promotion: an entry in a round after Round 1;
+   - winner: named by email in the final, with a reason in the audit log.
+   - Blocked accounts are left out. A winner's email is resolved to an id by the API, so no email reaches Redis.
+3. **Serial and code:** `SLO-<year>-<number>` from `certificate_serial_seq` (gaps when a run skips existing ones; the number only has to be unique). The verification code is 12 random hex digits (48 bits, `gen_random_uuid()`'s random part), case-insensitive when typed. At 30 tries a minute per IP a code cannot be guessed (A2 agreed).
+4. **The name is copied at issue time**, so a later profile edit does not change a printed certificate.
+5. **Revoke, never delete:** with a reason and the version seen (row lock); the student sees "revoked", not the reason. No API deletes a certificate.
+6. **The public check** (lead): only `{ name, award: { type, roundName } }`; one 404 for unknown, malformed and revoked codes (the body differs only by the request id). It was already on A2's reviewed allow-list. The web page `/verify/[code]` calls it **from the browser**: a server-side call would carry the web server's IP, so every visitor would share one per-IP limit. The page is `noindex` and outside the marketing design.
+7. **Web:** `/dashboard/certificates` (the awards, numbers, codes and a link to the check; the PDF marked as coming); `/admin/certificates` (issue, search, revoke); nav items in both shells.
+8. **Tests:**
+   - `certificates.int-spec.ts`: participation through the real queue and worker, once, with the name as it was and a blocked student left out; promotion and winners and 12 refusals; the check (name and award only, lower case, the same 404 for unknown, malformed and revoked) and the revoke (stale, twice, the student's view); the per-IP limit; admins only, a demoted admin; the CHECKs.
+   - The rounds and jury tests also empty `certificates` (a certificate on a round would block deleting it).
+   - web: the area file picks, a message for every refusal code in both languages.
+
+## 2026-11-03 — VPS specs confirmed; L14 part 1 needs no change (A2; specs read on the VPS by the lead)
+
+- **Specs, as `deploy` on the VPS:**
+  - 8 vCPU (`nproc`): AMD EPYC 9354P, an 8-vCPU slice (Hostinger KVM 8);
+  - 31 GB memory usable (32 GB nominal);
+  - 387 GB disk, `/var/lib/docker` on the same filesystem, 7 % used;
+  - Ubuntu 26.04.1 LTS, kernel 7.0.0-38-generic, not the 24.04 the plan assumed (bootstrap accepts it);
+  - from bootstrap: 4 GB swap, `vm.overcommit_memory=1`.
+- **Decision:** no retune of `postgresql.conf` or the compose limits, which assumed 8 vCPU / 32 GB.
+  - The long-running services' memory limits add up to about 21.25 GB: Postgres 12, the api 4 × 1, Redis 2 + 1, web 1, worker 0.5, nginx 0.5, PgBouncer 0.25.
+  - That leaves about 10 GB of the 31 for the OS and the page cache, in line with `effective_cache_size = 20GB` (8 GB `shared_buffers` plus the page cache).
+  - The CPU limits are caps, not reservations.
+- **Why:** LAUNCH-PLAN L14 part 1 retunes only a box that differs, and this one does not. Part 2 (the nginx zones, the API refresh tier, the monitor thresholds) waits for exam's k6 numbers from the VPS staging.
+- **Who:** the lead read the specs on the VPS; A2 checked the limits against them. This answers OPEN-QUESTIONS #22's specs part; the Malaysia/AWS fallback stays open.
+
+## 2026-11-01 — Answer-key correction after publish (E7b; exam session, the design the lead approved with four notes)
+
+1. **The question rows stay frozen** (DON'T 8, `questions_frozen_after_publish`). A wrong key is fixed by a row in the new `answer_key_corrections` (exam, question version, from, to, reason, who, when); the newest correction per question is the key in effect.
+   - Every reader goes through one helper (`answer-keys.ts`: `correctedKeys`, `effectiveKey`): scoring, the re-scoring, the student review and the admin views. The admin page marks a corrected question ("Key corrected C → B") and highlights the key in effect; editing a published question starts its next version from that key.
+   - Append-only (lead's note 1): UPDATE, DELETE and TRUNCATE refused by `answer_key_corrections_append_only` (TRUNCATE only in a `*_test` database), and `REVOKE UPDATE, DELETE … FROM sirat_app` in the migration; the runtime-role test finds the table by its trigger's `*_append_only` name. A revert is another correction.
+   - A trigger refuses a correction of a draft (edit the question instead), of a question of another exam, and to or from a key that is not an option of that version; CHECKs keep the keys `^[A-Z]$`, different, and the reason 3–200 characters.
+2. **Only while the results are unpublished** (`results_published`: unpublish first), so published scores never change underneath students. A draft is refused (`exam_draft`), an archived exam too. The exam's `updatedAt` is the token (`stale`), and a correction bumps it, so two admins never correct from the same view.
+3. **The lock (lead's note 2):** the correction holds the exam row FOR NO KEY UPDATE; every scoring and each re-scoring batch holds it FOR SHARE. A score written before the correction is re-scored; one that waited reads the new key.
+   - Nothing on a student's path (start, checkpoint, submit, time-up) updates or locks the exam row: those lock only the attempt (`FOR UPDATE OF a`). A start's foreign key takes FOR KEY SHARE on the exam row, which FOR UPDATE would block for the length of the correction and FOR NO KEY UPDATE does not. So students never wait, and a scoring (in the worker) waits at most for one short correction.
+   - Tested with a transaction held open: both orders of correction and scoring, and an exam start during a held correction lock. Each test fails on its mutation (the timestamp taken before the lock; the FOR SHARE removed; FOR UPDATE in place of FOR NO KEY UPDATE).
+4. **One clock:** the correction's `created_at` and every `scored_at` are Postgres's `clock_timestamp()` read after the lock, never a Node clock: "scored before the correction" and "snapshot older than the correction" then compare one clock (a Docker host's clock can drift from the database container's).
+5. **Re-scoring (lead's note 3):** the correction queues `rescore-exam` (jobId per correction). Each batch (500 attempts) takes the attempts scored before the newest correction FOR UPDATE SKIP LOCKED, recomputes from the submission and the layout, sets `scored_at` after the correction, and writes its counts in an `answer_key.rescored` audit row in the same transaction. So it is idempotent (a second run finds nothing), two runs never take the same attempt, and the totals stay right across a retry or a run that failed half-way. A job that failed for good shows in ops-check's `failed_jobs` (queue `exam`), and the minute sweep re-scores an exam whose newest correction is 2 minutes old with attempts still waiting.
+6. **Build and Publish wait for it (lead's note 4):** Build is refused while attempts wait (`rescore_pending`; the worker's build checks the same under the exam lock, and the sweep never auto-builds then); Publish is refused for a snapshot older than the newest correction (`snapshot_stale`). The results panel shows the correction (question, from → to, when), the attempts still waiting or how many were re-scored and how many scores changed, and the stale snapshot, before either button; the history of corrections (who, why, when) follows.
+7. **Question text, options and explanations now refuse control characters** in the admin API too (`@NoControlCharacters()`, the same `CONTROL_CHARACTERS` as the CSV import), so a NUL is a 400, not a 500.
+
+## 2026-11-01 — Ready by 15 Nov; registration opens when an admin opens it, expected 25 Nov (owner, via the lead)
+
+- **Decision:**
+  - Everything is ready on Sun 15 Nov as planned (LAUNCH-PLAN): deployed, checked, `prelaunch-check.sh` all PASS.
+  - Registration stays closed (`registration_open=false`). An admin opens it from `/admin/settings` (audited) when the owner says. Expected Wed 25 Nov, the client's date.
+  - The "coming soon" states stay on until then.
+- **Why:** the client's published dates are registration 25 Nov – 15 Feb, the selection round 19–20 Mar and the knockout 18 Apr. Opening is a setting, not a deploy, so it needs no release and no freeze.
+- **Who:** Rasel (owner, 2026-11-01), passed on by the lead; recorded by A2. Per-group fees (senior and junior, set by an admin) are payments' work.
+
+## 2026-11-01 — Admin two-factor login (A2; design approved by the lead, groundwork by payments)
+
+1. **What:** TOTP (RFC 6238: SHA-1, 6 digits, 30 s, one step either side) for **admin and manager** (`TWO_FACTOR_ROLES`).
+   - The secret is sealed with AES-256-GCM under `TOTP_ENCRYPTION_KEY` (`v1:<keyId>:…`). The key is required in production for the API only; the worker and the break-glass CLI never need it.
+   - Without the key (development and tests only) 2FA is **off**: nothing is enforced, and every 2FA route answers 503 `TWO_FACTOR_UNAVAILABLE`. The API logs `two-factor=on` at boot.
+   - Rotation: the old value goes to `TOTP_ENCRYPTION_KEY_PREVIOUS`; each secret is re-sealed with the new key at its next right code.
+2. **The claim:** the access token carries `tfa` (boolean). A token without it (issued before this change) reads as false.
+   - **The proof lives on the session row** (`sessions.two_factor_verified`, migration `20261101080002_session_two_factor_proof`); the token's `tfa` is only a copy of it. `start()` stores false; `startVerified()` true, only after the login's code step or turning 2FA on with a code.
+   - **A refresh never raises it:** the successor carries the previous row's proof AND the user's current enrolment (`user_two_factor.enabled_at` set). So turning 2FA off or a reset drops it, and enrolling later never upgrades a session that skipped the code.
+   - **change-password** (review fix): the access token's session row must still be alive, else 401 (a token outlives its row by up to 15 minutes). For an enrolled user that row must have proved the code, else 403 `TWO_FACTOR_REQUIRED` with nothing changed. The new session inherits that row's proof (AND enrolled now), never the token's claim.
+   - This closes the upgrade the review found: an attacker who logged in with the password before the admin enrolled used change-password, after enable had ended the sessions, to mint a fresh session, then refreshed it to `tfa`. It also closes the same upgrade through races (a login or a rotation committing around enable's end-all): their sessions carry false.
+   - **Also:** turning 2FA on or off, the admin reset and the CLI reset end every other session of the user; on and off also reissue this device's cookies with the new flag.
+3. **The guard:** a route whose `@Roles()` names admin or manager refuses an admin or manager session without `tfa` (403 `TWO_FACTOR_REQUIRED`) while 2FA is on.
+   - `@TwoFactorOptional()` exempts exactly `GET /auth/me`, `POST /auth/logout`, `GET /auth/2fa`, `POST /auth/2fa/setup` and `POST /auth/2fa/enable` (the routes test fails on any other). So an admin who has not enrolled can log in, enrol, and nothing else.
+   - `/auth/me` reports `twoFactor: { enabled, required, verified }` for the web.
+4. **Login:** for an enrolled account the order is limits, password (a failure counts as today), the blocked check, rehash, then a challenge. There is **no** `recordSuccess` and no session yet.
+   - The answer is 200 `{ "twoFactorRequired": true }` with the `sirat_2fa` cookie (httpOnly, SameSite=Strict, Secure like the others, Path `/api/auth/2fa`, Max-Age 300). Everyone else keeps the 204.
+   - The challenge lives in the cache Redis under the SHA-256 of its id and holds the user id only, for 5 minutes. `GETDEL` makes it single use.
+   - **At most 5 codes per challenge, also in parallel** (review fix): each verify first reserves an attempt in one Lua script (missing challenge → refused; INCR; past 5 → both keys deleted, refused), and only then checks its code. The 5th wrong code ends the challenge. The login limits count as before.
+   - Only students' logins stay at one read: the 2FA row is read only for the roles that may enrol.
+5. **`POST /auth/2fa/verify`** (`{ code }` or `{ recoveryCode }`, exactly one; public, the CSRF header like login):
+   - The login limits come first: a lock refuses even the right code (429 + Retry-After). A wrong code counts there (with login's lock audit and alerts) and on the challenge.
+   - A right code claims the challenge, then is used once by a conditional update (`last_step < step`, or `used_at IS NULL` for a recovery code). Two parallel right codes give exactly one session, and a code never works twice. Only then `recordSuccess` and `startVerified`.
+   - Answers: 401 `TWO_FACTOR_CODE_INVALID`; 401 `TWO_FACTOR_CHALLENGE_INVALID` (gone: the cookie is cleared, log in again).
+   - A recovery code is audited with the count left and raises the alert `two_factor.recovery_used`.
+6. **Enrolment and the rest** (`@Roles('admin', 'manager')`):
+   - `setup` asks for the password again under the login limits, creates or replaces a PENDING row, and returns `{ otpauthUri, qrDataUri }` (the QR is rendered server-side).
+   - `enable` takes a code from the pending secret. It is not under the login limits (the caller holds the secret it confirms). It returns 10 recovery codes once (SHA-256 stored), ends every session, and sets new cookies with the proof.
+   - **The enable cap** (review fix): a stolen session with a pending setup must not guess at the per-user rate. Each enable attempt reserves one on the pending row (`user_two_factor.enable_attempts`, migration `20261101080003_two_factor_enable_attempts`, CHECK 0–5) before its code is checked; the 5th wrong code deletes the row, answering 409 `TWO_FACTOR_SETUP_REQUIRED`, so setup (which asks for the password) must run again. A right code and a new setup reset the count.
+   - Why a column, not Redis: the count dies with the row, a new setup resets it in the same statement, and the cache Redis (allkeys-lru) may evict a key.
+   - `recovery-codes` needs a current TOTP code under the limits. `disable` needs both factors under the limits, ends every session, and sets new cookies without `tfa`.
+   - Signed-in step-ups answer **400** (`PASSWORD_INCORRECT`, `TWO_FACTOR_CODE_INVALID`), never 401, so the web never mistakes them for an expired session.
+7. **A lost device:**
+   - `POST /admin/users/:id/2fa/reset` (`{ reason, code }`): the acting admin must have `tfa`, still be admin in the database (the role re-read like `assertAdmin`, 403 otherwise; review fix), and give their **own** current TOTP code (no recovery code; under the limits). The target exists (404), is admin or manager and is never the actor (403 `TWO_FACTOR_RESET_NOT_ALLOWED`), and has 2FA (409 `TWO_FACTOR_NOT_ENABLED`). The reset ends all of the target's sessions and is limited to 5 an hour per admin. Audit `auth.2fa_reset` carries the reason; the alert `two_factor.reset` follows.
+   - The CLI `admin:2fa-reset --email --reason` is break-glass when no other admin is reachable. It needs the database and both Redis, decrypts nothing, audits with no actor, alerts, and prints the user id only.
+8. **Never logged:** a code, a secret, a recovery code, a challenge id or an email. Audit actions: `auth.2fa_failed` (with `purpose`), `auth.2fa_password_failed`, `auth.2fa_setup_started`, `auth.2fa_enabled`, `auth.2fa_recovery_codes_replaced`, `auth.2fa_disabled`, `auth.2fa_recovery_used`, `auth.2fa_reset`.
+9. **Known gaps:**
+   - An access token stays valid until it expires. After a reset (or disable) ends the sessions, the target keeps admin access for at most the access-token TTL (`JWT_ACCESS_TTL_SECONDS`, 15 min); refreshing fails at once.
+   - A rotation committing at the same moment as a reset's or disable's end-all can leave its successor alive (READ COMMITTED; the same holds for every end-all, password changes included). It never gains a proof it lacked. A proved one keeps `tfa` for at most one access-token TTL, and its next refresh drops it, since the user is no longer enrolled.
+   - Losing the key makes every enrolled factor unreadable: every admin then needs the CLI reset. Keep the key with the other server secrets; the database backup does not contain it.
+   - Role changes are not built. When they are, a change away from admin or manager should remove the factor, since the login reads the 2FA row only for those roles.
+10. **Ops:**
+    - Compose pins `NODE_ENV=production` for the api, so the stack requires the key and enforces 2FA.
+    - CI's docker job, the drill, the rehearsal, exam-load and the VPS load staging (`load-staging.sh up`) give their throwaway `.env` a random key.
+    - The integration tests ignore a key in `apps/api/.env` (`test/load-env.ts`): only the 2FA suites set their own, so every other admin suite runs with 2FA off.
+
+## 2026-11-01 — Video and jury (core C6b; the C6 plan, the lead's notes, owner Q4b–Q4d defaults)
+
+1. **The video link** (Q4b default):
+   - https to `youtube.com`, `www.youtube.com`, `m.youtube.com`, `youtu.be` or `drive.google.com` only, with no user name, password or port (`isAllowedVideoUrl` in shared, used by the server and the web).
+   - A strict pattern, not `URL` parsing, because shared has no DOM or Node types; the host part admits letters, digits, dots and hyphens only, so `@`, `:`, `\` and spaces cannot reach the host check.
+   - The student's own entry only, inside the window by the server's clock, changeable until the close; status `submitted`.
+   - **Never logged or audited** (a minor's input; the audit row keeps ids). The student sees it back as text; the jury gets a link (`rel="noopener noreferrer"`, `target="_blank"`) only for an allowed host, and never an embedded video (lead).
+2. **Assignment per category:** "all categories" is one row per category, not a NULL category, so the UNIQUE `(round_id, judge_id, category)` is a plain index Prisma can describe (NULLS NOT DISTINCT would be drift). Removing an assignment keeps the judge's scores.
+3. **Blind judging** (Q4c default): the jury sees an entry number (`E-` + the last 8 hex digits of the entry id, the random part of a UUIDv7), the category, the link and the time it was sent; never a name, institution, user id or contact.
+4. **Scoring:**
+   - Only after the window closed, so the video is frozen; only before the category's promotion.
+   - Every criterion of the round, whole numbers 0–10.
+   - **The total is out of 100 whatever the number of criteria:** sum × 100 / (10 × criteria), two decimals. With the default ten it is the plain sum. A round may have 1–20 criteria (C6a), while an entry's score and a total stay 0–100.
+   - `jury_scores` is append-only: scoring again adds a row. The entry's score is the average of the **latest** total of each judge **assigned now** to its round and category, recomputed under the entry's row lock.
+   - **Unassigning a judge takes their scores out at once** (lead's review of #75): it is the admin's remedy for a wrong or compromised judge. In the same transaction, under the round's share lock, every entry of that category the judge scored is recomputed. An entry left with no assigned score goes back to `submitted` with no score, so it blocks that category's promotion until someone scores it. The history rows stay. Entries already promoted or eliminated keep their result.
+   - The comment stays with the judges: never the student (Q4d default), never the audit log.
+5. **Locks** (lead's note): the video and a score take a **share** lock (`FOR SHARE`) on the round, and a promotion takes `FOR UPDATE`. So many students and judges work at once, but never while a promotion of that round runs, and the promotion sees settled scores.
+6. **Append-only `jury_scores`** (lead's note 1): `jury_scores_append_only()` refuses UPDATE and DELETE (row trigger) and TRUNCATE (statement trigger), except TRUNCATE in a database whose name ends exactly in `_test` (truncateAll cascades into it through users and round entries). The migration has its own guarded `REVOKE UPDATE, DELETE … FROM sirat_app`: the table is from A1, so it had full rights, and #57's REVOKE loop ran before it became append-only.
+7. **Web:**
+   - `/dashboard/round` (students and ambassadors): the round, the status, the video form; also a nav item and a link from the home's round card for a video round.
+   - `/admin/jury` (jury only): rounds, "To score" and "Scored", the score dialog with the live total. The jury's `/admin` home now opens it (the placeholder is gone).
+   - `/admin/rounds`: a "Jury" dialog on video rounds.
+8. **Tests:**
+   - `jury.int-spec.ts`: the video (inside the window, changed, shown back, no link in the audit row, the refusals); assignment; scoring (blind, only the judge's categories, after the close, the average of the latest totals, bad scores, 404s, stopped by the promotion, the counts); the total out of 100 with four criteria; jury only, a demoted and a blocked judge; the CHECKs and append-only, with the migration's SQL in a `…xtest` scratch database.
+   - `video-url.spec.ts`: the allowed links and 14 refusals (look-alike hosts, a user name, a port, a backslash, javascript, protocol-relative).
+   - web: the area file, the refusal helper, the total and the window helpers.
+
+## 2026-11-01 — A CI exam smoke that counts outcomes, never time (E6 follow-up; exam session, lead's conditions)
+
+1. **Every PR runs 20 students through a 1-minute exam** in the docker job: `loadtests/exam-local.sh` with `SMOKE=1 NO_BUILD=1 LOAD_TAG=latest`.
+   - It runs on the images the job just built, in its own project `sirat-exam-load`, with nothing published, and is removed at the end.
+   - It costs about 3.5–4 minutes: the exam, the 30 s grace, and up to one minute for the sweep to submit the students who left.
+2. **Only counted outcomes fail it:**
+   - errors over 0.5 %;
+   - a failed check;
+   - a submit without a receipt, or a receipt the waiting room does not show;
+   - an attempt not submitted or not scored;
+   - receipts not equal to the students' own submissions, or sweep submissions not equal to the students who left.
+
+   No latency limit and no timed write window: a shared CI runner's timing proves nothing, and a wall-time assert would only add flakes.
+3. **The runner's fixtures now run in a container** that shares Postgres's network (the migrate image, with the clone's fixtures and `src` mounted read-only), as in the VPS kit. The docker job has no pnpm, and the local runner no longer publishes Postgres on 127.0.0.1.
+4. **Validated locally before the PR:** a build run, and then CI's path with no build (220 s). Each had 20 attempts submitted and scored, receipts equal to the own submissions, and the sweep taking exactly the leavers.
+
+## 2026-11-01 — Rounds and promotion (core C6a; the C6 plan the lead approved, owner Q4 defaults)
+
+1. **Rounds are data** (Q4 default): Round 1 (quiz) exists; admins append a video and a final round. The server picks the order under an advisory lock; the type and the order never change; nothing follows the final; at most 10.
+2. **Windows:**
+   - A video round has both times; a final round has both or neither.
+   - Once open, the start stays and the close only moves later; once closed, the window stays closed, because the jury scores frozen videos (C6b).
+   - Round 1's times come from its exam (exam's), so only its name changes here.
+3. **Criteria are data** on the round: the old ten by default (0–10 each, total 0–100). They are frozen once a jury score exists.
+4. **Promotion** (lead's review):
+   - **The source:** from a quiz round, the category's rows of the round's one **published** exam snapshot. An archived exam is retired, never a source. The rank is recomputed inside the category in exam's order, because an all-category exam's rank is global. From a video round, the jury averages, after the close and with every sent video scored.
+   - **Ties at the cut all go through** (Q4a default). The preview shows the tie count, so an admin sees why N + k were promoted.
+   - **The run:** the preview's `expected` (the count and a source key: the exam and its results version, or a digest of the round's entries) comes back with the run, so a re-published snapshot or a changed score after the preview is refused (409 `stale`). The web asks the admin to type the number that will go through; Bangla digits count too.
+   - **One run per (round, category)** (UNIQUE), under the round's row lock, in one transaction: the run row, the next round's entries (`ON CONFLICT DO NOTHING`: an existing entry, video or score is never overwritten), and the source entries marked promoted or eliminated. Round 1's entries are created at its promotion, so the home can say "promoted" or "eliminated".
+   - **The audit row** keeps the counts, never a student. The snapshot decides: a disqualification is exam's rebuild before the promotion, not a filter here.
+5. **The student's round** (`GET /rounds/me`, the home, the profile): the latest round with an own entry; before any entry, Round 1.
+6. **Stats:** `secondRound` and `finalists` count the entries of Round 2 and of the final round, in the same snapshot; null while that round does not exist.
+7. **Schema** (a generated, a CHECKs and an append-only migration): `promotion_runs` (new); `rounds.criteria`; `round_entries.promotion_run_id`, `video_submitted_at` (for C6b); CHECKs for the limits.
+   - **`promotion_runs` is append-only** (lead's review of #71): a historical record. `promotion_runs_append_only()` refuses UPDATE and DELETE (row trigger) and TRUNCATE (statement trigger), and the migration has its own `REVOKE UPDATE, DELETE … FROM sirat_app`, guarded on the role. A new table gets #57's default privileges but not its REVOKE.
+   - **TRUNCATE is allowed where the name ends exactly in `_test`** (`right(current_database(), 5) = '_test'`), unlike `payment_events`: this table references users and rounds, so the tests' `truncateAll` (TRUNCATE … CASCADE) reaches it. Production's database is `sirat`, and the runtime role has no TRUNCATE right anyway. A test runs the migration's own SQL in a scratch database named `…xtest` and sees all three refused there.
+   - **The category is the student's current one** in the jury ranking (lead's note): it cannot change after the student's first exam attempt (an admin's grade correction is refused once an attempt exists, core C3), so a promoted student's category is fixed.
+8. **Web:**
+   - `/admin/rounds` (admin only): the rounds in order with entries and promotions.
+   - Dialogs: "Add round", "Edit" (Bangladesh times, the criteria as `key | English | বাংলা` lines) and "Promote" (preview, tie count, typed confirmation).
+   - One page with dialogs instead of the planned `/admin/rounds/[id]`: there are at most 10 rounds, so a detail page adds a route and no information.
+   - The home's round card already showed every status: it now reads `GET /rounds/me`.
+9. **Tests:**
+   - `rounds.int-spec.ts`: rounds and their rules; frozen criteria; promotion from Round 1 (in-category rank, ties, stale, the run, nothing overwritten, already promoted, the audit counts); the student's round, the profile and the stats; the source refusals; two simultaneous runs (one wins); promotion from a video round (close, unscored, stale after a score change, statuses, videos and scores kept); admins only; the CHECKs.
+   - The test cleans its own rounds, because rounds are global data in the shared test database. `admin-stats` and `users-me` follow the new values.
+   - web: the area file picks, the problem mapper (a message for every code in both languages), the criteria lines, the typed count.
+
+## 2026-11-01 — The VPS load test runs on a staging stack behind a timed firewall window (E6 kit; exam session, RULEBOOK §13, LAUNCH-PLAN L14)
+
+1. **A staging project, `sirat-staging`,** from the deployed release's images, never a build (only payments' fake PayStation is built, as test code that no release image holds). Its own volumes and throwaway settings in `/var/lib/sirat/staging` (700); Postgres carries the test marker; payments are off or on the fake. It never reads the clone's `.env` (the overlay replaces `env_file`, as the drill's does) and never touches project `sirat`.
+2. **The load fixtures run in a container that shares staging Postgres's network** (`--network container:<postgres>`), with the migrate image (it holds tsx and the dependencies) and the clone's fixtures and `src` mounted read-only. So `127.0.0.1` there is staging's own Postgres: the fixtures' local-URL guard and the server's test marker both still hold, and the server needs no node.
+3. **The firewall window** (`scripts/load-staging.sh window`, as root from the provider's console: root has no SSH login, and deploy gets no sudo rule for it, since the clone is deploy-writable):
+   - nginx's staging port (8088) is dropped from outside by the DOCKER-USER guard (L12) until a window inserts one `RETURN` rule per generator address, above the guard's `DROP`;
+   - at most 4 single public IPv4 addresses (A2's limit for trusted generators); private, loopback and network ranges are refused;
+   - the window runs in the foreground and closes on Ctrl-C, a lost session (SIGHUP), any error and the end of its minutes (a trap); a `systemd-run` timer, started before the first rule, closes it too if the script is killed;
+   - `up` refuses to start when the DOCKER-USER guard is not active, since the published port would otherwise be open from the start.
+4. **Trusted generators:** the window switches A2's `scripts/loadtest-generators.sh` on for the same addresses (as the clone's owner, never root) and off again when it closes, then reloads staging's nginx, which reads the same folder. k6 then sends each simulated student's address in `CF-Connecting-IP` (`IP_HEADER`).
+5. **The registration surge runs inside the stack** (`up --registration`, `k6 registration`): the payer must reach the fake's checkout at `http://fake-paystation:18090`, which only the project's network has. Payments' overlay runs api and worker in development mode there (the API refuses the fake in production), so the exam simulation stays on a plain `up`.
+6. **CI** runs the script on faked commands (iptables, systemd-run, docker and the rest): 59 checks, no Docker and no root. A dry run prints every change and makes none.
+7. **A forgotten trusted generator cannot go unnoticed** (A2's L4/L14 items).
+   - `scripts/loadtest-generators-left.sh` gives the minutes to the earliest `# expires` line among the `infra/nginx/loadtest-realip*.conf` files (nginx's wildcard). It is negative past an expiry or without a readable one, and prints nothing when there is no file.
+   - monitor.sh reports that number. ops-check's `trusted_generators` check warns while any file exists and goes critical past the expiry.
+   - `prelaunch-check.sh` fails while any file exists, and every k6 run ends with `off`.
+   - Nothing else enforces the expiry: nginx keeps trusting the file until `off`.
+8. **The registration staging's cookies are not Secure** (`COOKIE_SECURE=false`, only there): payments' k6 script uses k6's cookie jar, which does not send Secure cookies over plain http, so the result page could never read its registration. The first rehearsal failed exactly there (`current 200`: 0 of 1,275). The API allows it because that staging runs in development mode; the exam staging stays in production mode with Secure cookies, which the exam simulation keeps itself.
+
+## 2026-11-01 — bootstrap's sshd drop-in sorts first, and sshd -T proves it (L12 fix; exam session, found by the lead on the VPS)
+
+1. **sshd keeps the first value it reads, and it reads `/etc/ssh/sshd_config.d/*.conf` in lexical order.** The VPS image ships `50-cloud-init.conf` with `PasswordAuthentication yes`, which sorted before bootstrap's `50-sirat.conf` ('c' < 's'), so password logins would have stayed on. The drop-in is now `00-sirat.conf`, and the old name is removed.
+2. **Every run checks the effective settings with `sshd -T`:** `passwordauthentication no`, `permitrootlogin no`, `kbdinteractiveauthentication no`. If a file that sorts even earlier overrides them, bootstrap removes its drop-in, reloads ssh and exits 1 (the previous state, so no lockout), and names the setting.
+3. **Ubuntu 26.04 LTS is accepted** next to 24.04 (the VPS runs 26.04.1). The bootstrap test runs on either image (`BOOTSTRAP_TEST_IMAGE`). **`Etc/UTC` counts as UTC**, so a cloud image's zone is no longer re-set.
+
+## 2026-11-01 — Real IPs and shared IPs (Claude; LAUNCH-PLAN L4)
+
+1. **The key:** nginx's zones keep one bucket per IPv4 address and one per IPv6 /64 (`$sirat_limit_key`). One client holds a whole /64 (a home line, a phone), so a key per address would let it rotate through 2^64 buckets.
+   - The key is a map over nginx's canonical IPv6 text (lowercase, no leading zeros, the longest run of two or more zero groups written as `::`), with one pattern per place `::` can stand, and the hidden zero groups written out.
+   - The API already groups the same way: the throttler library by /64, and the login limiter's `ipKey`.
+2. **The rates**, sized for a school lab or a mobile operator's carrier-grade NAT behind one address:
+   - `auth`: 100 r/s, burst 1,000; `api`: 200 r/s, burst 2,000; nodelay, and the same burst on every use of a zone;
+   - no per-IP `limit_conn`, which would refuse a school.
+3. **The API's per-IP tiers:**
+   - refresh rises to 15,000 a minute, above what the api zone lets through in a minute (200 r/s plus the burst of 2,000, about 14,000; the API's window is fixed), so behind nginx the API never refuses a renewal first;
+   - the 600 default stays: it covers only anonymous calls, since a signed-in call counts per user and the registration routes have their own tiers;
+   - forgot-password (120) and the email links (300) stay on purpose, for email volume, until a global link-email cap below the SES quota exists;
+   - the login limiter's 100 failures a minute per IP stays (owner).
+4. **Load-test generators:** `scripts/loadtest-generators.sh on <ip>[,<ip>…] [--hours N] | off | status`. Exam's load kit codes against this contract.
+   - nginx trusts up to four generator IPv4 addresses (the server listens on IPv4 only, so an IPv6 one could never match; the simulated client addresses may be IPv6), through a git-ignored file it includes by wildcard. The file carries an expiry of at most 12 hours, which `status` reports; nothing removes it, so `off` must be run;
+   - every change runs `nginx -t` before the reload. A failed `on` puts the previous state back; a failed `off` leaves the file removed, the safe state for every later reload;
+   - a k6 generator connects straight to the server on 443 (SNI and Host set to the public host) and sends `CF-Connecting-IP`, so a few machines can play many clients and shared addresses.
+5. **Tests:** `infra/nginx/test/check-real-ips.sh`, in CI's docker job. It runs on its own network with stub upstreams and a copy of the tracked config, with lower rates.
+   - It checks the restore from a trusted peer only; the key for every place `::` can stand; that one client's 429 leaves another alone, in both zones; that two addresses in one /64 share a bucket; that the internal listener cannot be reached; and the generators' on, status, off and usage refusals (a range, more than 12 hours, an IPv6 generator).
+   - Mutation checks, each failing its check: a wrong zero fill in the key, the api zone keyed per address, the auth zone as one bucket, no generators include.
+6. **Timing tests:** five integration tests that failed under CPU load now assert behaviour instead of wall time. Each passed 6/6 idle and 5/5 with every core busy, and a deliberate break in the product code fails each new assertion.
+   - redis-throttler: the storage's own timeout log line and the fail-open result, with a 3 s limit only as a backstop.
+   - auth-refresh-timeout: the lock is held until the 503 arrives, or released once the rotation is seen waiting on it (`pg_blocking_pids`); the 503 is recognised by its message.
+   - app-throttle and security-alerts stretch the Redis call timeouts in their own file only (the timeout itself is redis-throttler's test). "Never blocks" holds the email path and asserts the call returned while it is held, and the inbox check waits for the email queue to drain.
+   - email: the permanent-failure probe reads the job again once it is failed, because a copy read before the check could still show 0 attempts.
+
+## 2026-11-01 — CSV question import (E7a; payments, exam's handover, lead)
+
+1. **A multipart upload, not a JSON body** (lead approved):
+   - `POST /admin/exams/:id/questions/import?dryRun=true|false`, one field `file`, read by `FileInterceptor` (memory storage, `fileSize` 1,000,000, `files` 1, `fields` 0), as the book cover is.
+   - Interceptors run after guards, so nothing is read for an anonymous caller or a non-admin (an anonymous 1 MB upload gets 401).
+   - The global 100 KB JSON limit and `configure-app.ts` are untouched (a test keeps 101 KB at 413). A JSON body would have needed a route-only parser before the guard, and express is not a direct dependency of the API.
+   - The cap of 1,000,000 bytes stays under nginx's `client_max_body_size 1m` (1,048,576 bytes) with room for the multipart framing; change both together.
+2. **UTF-8 is checked on the raw bytes** (`TextDecoder` with `fatal`): a Windows-1252 export is refused (`not_utf8`), never shown as broken Bangla. A BOM is allowed.
+3. **All rows or none, draft exams only.** One transaction under the exam's row lock re-reads the admin, checks every row and the duplicates against the active questions, then `createMany` and one audit row. A published exam is refused as `pool_fixed` even with a random draw: the import narrows EXAM-PLAN 4.1 (which lets a random-draw pool take new questions) to drafts, as exam's handover asked, because a bulk add would reshape every remaining draw at once. The dry run takes the same lock and writes nothing.
+4. **The reader is in-house** (`common/csv-read.ts`, RFC 4180, about 50 lines; no dependency). A stray quote is refused (`bad_quote`) rather than guessed. Line breaks inside a quoted cell are kept as LF.
+5. **Control characters are refused** (`control_character`; exam's review): `CONTROL_CHARACTERS` in `@sirat/shared` (C0 and DEL, tab and line feed allowed). U+0000 is valid UTF-8 but Postgres refuses it in text and jsonb, which would turn a bad cell into a 500. Exam uses the same pattern in `QuestionDto` (E7b).
+6. **Duplicates use the publish rule** (`normaliseText` in `exam-rules.ts`, now exported): NFKC, trimmed, spaces collapsed, lower case.
+7. **The audit row holds the count and the file's sha256**, never question text.
+8. **Problems are listed by spreadsheet row** (header = row 1; 0 = the whole file) and column, at most 200 in one answer (`truncated`).
+9. **Export later:** if questions are ever exported to CSV, use `csvCell` in `common/csv.ts`, which already prefixes a cell starting with `= + - @`, a tab or CR with `'`. The import does not strip such a prefix: there is no export yet.
+
+## 2026-11-01 — Exam simulation, local k6 (E6; exam session, EXAM-PLAN 6.2; provisional until the VPS)
+
+1. **The scenario** (`loadtests/exam-simulation.js`). One iteration is one student, as the exam room does it:
+   - login, the exam list and the waiting room;
+   - start; a checkpoint every 60–120 s;
+   - the submit with the room's backoff (2, 4, 8, 16, 30 s, the same request id), then the room must show the receipt.
+
+   2 % close the tab instead, so the sweep is part of every run. Three shapes: `steady` (every start within 30 s), `surge` (starts ramp to a rate within 60 s) and `timeup` (every timer ends at `window_end`).
+2. **What passes:**
+   - the k6 thresholds: API p95 < 500 ms and errors < 0.5 %, per endpoint too; every submit gets a receipt, and the room shows it;
+   - zero lost submissions: every attempt submitted and scored; the students' own submissions equal the receipts k6 received; the sweep submitted exactly the students who left;
+   - no Postgres writes while the students only checkpoint.
+3. **Where:** its own compose project `sirat-exam-load` (`infra/docker-compose.yml` + `loadtests/exam-load.compose.yml`).
+   - PgBouncer, 2 API replicas in production mode (1 core each, as in the base file), throwaway settings; k6 on the project's network, straight to the replicas. Nothing touched `sirat` or `sirat_exam`.
+   - **The first try** ran the API on the Windows host, with k6 in a container. 19 requests failed with `dial: i/o timeout`: Docker Desktop's host forwarding held new connections for 30 s at a time. Node closes idle keep-alive after 5 s, so every checkpoint opens a new connection. The PC's CPU was at 25 % then, and the API logged no error. Nothing in the local run crosses that boundary now.
+   - **The students** come from a guarded fixture (`loadtest-fixtures.ts`): the dev fixtures' four guards, the payments rule shape, and the API's own argon2 parameters, so a login never re-hashes. A mutation check proved the test catches library defaults.
+   - **k6 keeps the session cookies itself.** They carry `Secure` in production, and k6's cookie jar does not send them over plain http.
+4. **Results** (a 3-minute exam, 30 questions; p95 in ms; PC CPU over the run; peak CPU of one container, in % of one core):
+
+   | Run | API p95 | login | start | checkpoint | submit | Errors | Lost | Checkpoint writes | PC CPU (median / p90) | Peak api / postgres |
+   |---|---|---|---|---|---|---|---|---|---|---|
+   | steady 300 | 83 | 189 | 116 | 5 | 21 | 0 of 2,149 | 0 (293 receipts, 7 by the sweep) | 0 | 10 / 18 % | 28 / 10 % |
+   | surge 300 at 5/s | 39 | 59 | 39 | 8 | 33 | 0 of 2,127 | 0 (293, 6) | — | 20 / 41 % | 24 / 13 % |
+   | surge 500 at 10/s | **2,070** | **3,650** | **3,250** | 19 | 31 | 0 of 3,585 | 0 (486, 13) | — | 41 / **100 %** | 130 / 54 % |
+   | timeup 300 | 51 | 74 | 60 | 7 | 45 | 0 of 2,031 | 0 (296, 4) | — | 22 / 38 % | 26 / 20 % |
+
+5. **Reading the numbers:**
+   - **Correctness held in every run:** no lost submission, no error, and every student who left was submitted by the sweep. Checkpoints wrote nothing to Postgres.
+   - **The time-up burst is cheap.** 296 submits landed within about 20 s of `window_end` with a p95 of 45 ms, because a submit is one small insert and the scoring runs in the worker.
+   - **The surge is the expensive phase.** Each student costs an argon2 login plus the layout draw and the attempt's insert.
+   - **The per-core rate:** at 5 starts/s, each replica used about a quarter of a core for 2.5 starts/s, so roughly 10 starts/s per API core.
+   - **Why 10/s missed:** the run kept checkpoints and submits fast (p95 19 and 31 ms) but missed on login and start. Its API spike came with the whole PC at a p90 of 100 % CPU (k6's 500 VUs, the stack and the other sessions on one machine). The shared PC was the limit, not the API's quota.
+6. **For the VPS run** (RULEBOOK §13):
+   - **The load:** k6 from other machines through nginx, against a staging stack (`scripts/load-staging.sh`, RUNBOOK §18), at 1.5–2× the expected peak: about 5,700–7,600 concurrent attempts (OPEN-QUESTIONS #24). Use a 30-minute exam with the surge at 10 starts/s.
+   - **Recommendation:** keep 4 API replicas over the 8 vCPUs, with no start jitter (D12) unless the VPS surge misses 500 ms. If it misses, raise the replicas first. Only then consider jitter (0–30 s before the client's start), which costs students time inside their window.
 
 ## 2026-11-01 — The fake PayStation as a container for load and staging stacks (Claude; payments, exam's load kit, lead)
 
@@ -852,16 +1482,16 @@ One short entry per non-obvious technical or product decision. Newest first. For
    A route's own `@Throttle()` tier still wins.
 3. **Per client IP, for routes used without a session.** Thousands of students can share one IP: a school, or a Bangladeshi mobile operator's carrier-grade NAT.
    - **login:** no request limit at the API (unchanged). The login limiter counts only failures (10 per account+IP pair, 50 per account per hour, 100 per IP per minute), and nginx's auth zone caps the rate. Tested: 500 different accounts log in from one IP within a minute, none refused.
-   - **refresh:** 3,000 per minute, above nginx's api zone (30 r/s), so behind nginx the API never refuses a renewal first. The refresh token is 256-bit, and reuse is detected.
+   - **refresh:** 15,000 per minute since L4 (was 3,000), above what nginx's api zone lets through in a minute (about 14,000), so behind nginx the API never refuses a renewal first. The refresh token is 256-bit, and reuse is detected.
    - **resend-verification, reset-password, verify-email:** 300 per minute each (were 60 and 30). Unverified students may all ask for a new link at once; reset and verify take 256-bit single-use tokens, refused before argon2.
    - **forgot-password:** 120 per minute (was 60). It sends email too, and it needs far less headroom than resend.
-   - **Email volume:** the per-address caps (1 a minute, 5 an hour) limit each inbox, not the total, and nginx's auth zone allows about 1,400 a minute per IP. So one IP can trigger at most 420 link emails a minute (forgot 120 + resend 300), up from 120.
+   - **Email volume:** the per-address caps (1 a minute, 5 an hour) limit each inbox, not the total, and nginx's auth zone allows about 1,400 a minute per IP (about 7,000 since L4). So one IP can trigger at most 420 link emails a minute (forgot 120 + resend 300), up from 120.
    - **Follow-up:** a global cap on link emails sent, set below the SES daily quota and raising an alert when reached. It needs the quota figure from the owner.
    - **every other anonymous route:** 600 per minute (the module default, unchanged).
 4. **Registration routes (payments, later)** need their own tiers sized for shared IPs. The public payment status poll `GET /registrations/current` (every 2–10 s for up to 2 min) would share 600 per minute per IP, which is about 20 people paying at once behind one IP.
    - Proposal for the payments PR: an explicit tier keyed on the registration cookie, with a high per-IP cap behind it.
 5. **Risks, not changed in this PR:**
-   - nginx's per-IP zones under carrier-grade NAT:
+   - nginx's per-IP zones under carrier-grade NAT (raised by L4: `auth` 100 r/s, burst 1,000; `api` 200 r/s, burst 2,000; keyed per IPv4 address or IPv6 /64). Before L4:
      - `auth` (20 r/s, burst 200: login and the email-link routes) refuses an operator IP beyond 200 at once and 20 per second after. Students see "busy" and retry.
      - `api` (30 r/s, burst 60) covers every signed-in browser call, including the coming exam checkpoint and submit, and is shared by every student behind the IP.
      - Proposal: measure in the load test, then raise both per-IP zones (for example api 200 r/s burst 2,000; auth 100 r/s burst 1,000) and leave the precise per-user limits to the API, or give known operator ranges a higher limit through a `geo` map.

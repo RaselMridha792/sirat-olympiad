@@ -1,3 +1,4 @@
+import { AdmitCardModule } from './modules/admit-card/admit-card.module';
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
@@ -26,7 +27,9 @@ import { AmbassadorsModule } from './modules/ambassadors/ambassadors.module';
 import { RoundsModule } from './modules/rounds/rounds.module';
 import { LeaderboardModule } from './modules/leaderboard/leaderboard.module';
 import { CertificatesModule } from './modules/certificates/certificates.module';
+import { CertificateTemplatesModule } from './modules/certificates/templates/certificate-templates.module';
 import { AnnouncementsModule } from './modules/announcements/announcements.module';
+import { DemoModule } from './modules/demo/demo.module';
 
 @Module({
   imports: [
@@ -59,7 +62,10 @@ import { AnnouncementsModule } from './modules/announcements/announcements.modul
     RoundsModule,
     LeaderboardModule,
     CertificatesModule,
+    CertificateTemplatesModule,
+    AdmitCardModule,
     AnnouncementsModule,
+    DemoModule,
   ],
   // Global guards, run in this order on every route: rate limit, CSRF header on state-changing requests, then
   // the session (deny by default; @Public() opens a route, @Roles() narrows it).

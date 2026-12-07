@@ -1,3 +1,4 @@
+import { DEMO_ACCOUNT_LABEL, type CheckoutGateway } from '@sirat/shared';
 import { PLACEHOLDER, type EnvVars } from '../../config/env';
 
 /**
@@ -61,6 +62,14 @@ export type PaymentEnv = Pick<
 
 /** A configuration error. The message names the variable and the rule, never a value. */
 export class PaymentConfigError extends Error {}
+
+/**
+ * Which checkout a payment URL opens, for the browser's scheme check (06-API "Registration and payment"). 'fake' only
+ * in fake mode, which buildPaymentConfig refuses with NODE_ENV=production: a live or sandbox API never says it.
+ */
+export function checkoutGateway(config: PaymentConfig): CheckoutGateway {
+  return config.enabled && config.env === 'fake' ? 'fake' : 'paystation';
+}
 
 const fail = (message: string): never => {
   throw new PaymentConfigError(message);
@@ -131,6 +140,9 @@ export function buildPaymentConfig(env: PaymentEnv): PaymentConfig {
   const accountLabel = env.PAYSTATION_ACCOUNT_LABEL ?? '';
   if (!/^[a-z0-9-]{3,32}$/.test(accountLabel))
     fail('PAYSTATION_ACCOUNT_LABEL is required: 3-32 lowercase letters, digits or "-"');
+  // Demo payments carry this label; reconciliation picks only the configured label, so a real account never may.
+  if (accountLabel === DEMO_ACCOUNT_LABEL)
+    fail(`PAYSTATION_ACCOUNT_LABEL must not be "${DEMO_ACCOUNT_LABEL}" (reserved for demo data)`);
   const invoicePrefix = env.PAYSTATION_INVOICE_PREFIX ?? '';
   if (!/^[A-Z0-9]{1,3}$/.test(invoicePrefix))
     fail('PAYSTATION_INVOICE_PREFIX is required: 1-3 uppercase letters or digits');

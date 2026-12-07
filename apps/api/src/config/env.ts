@@ -12,6 +12,7 @@ import {
   Min,
   validateSync,
 } from 'class-validator';
+import { parseSecretBoxKey } from '../modules/auth/two-factor/secret-box';
 
 const ADDRESS = '[^<>\\s@]+@[^<>\\s@]+\\.[^<>\\s@]+';
 const SENDER = new RegExp(`^([^<>]+ <${ADDRESS}>|${ADDRESS})$`);
@@ -24,6 +25,13 @@ export class EnvVars {
   @IsString() @Matches(/^rediss?:\/\/\S+$/) REDIS_CACHE_URL!: string;
   @IsString() @Matches(/^rediss?:\/\/\S+$/) REDIS_QUEUE_URL!: string;
   @IsString() @IsNotEmpty() JWT_ACCESS_SECRET!: string;
+  /**
+   * Admin two-factor login: the AES-256-GCM key for stored TOTP secrets, 32 random bytes as base64 or 64 hex
+   * (`openssl rand -hex 32`). Required with NODE_ENV=production; without it elsewhere, 2FA is off. _PREVIOUS only
+   * opens secrets sealed before a key rotation.
+   */
+  @IsOptional() @IsString() TOTP_ENCRYPTION_KEY?: string;
+  @IsOptional() @IsString() TOTP_ENCRYPTION_KEY_PREVIOUS?: string;
   @IsInt() @Min(60) JWT_ACCESS_TTL_SECONDS: number = 900;
   @IsInt() @Min(1) REFRESH_TTL_DAYS: number = 7;
   /**
@@ -41,6 +49,11 @@ export class EnvVars {
   @IsInt() @Min(10) @Max(10_000) API_LIMIT_PER_USER_PER_MINUTE: number = 120;
   /** Session cookies carry `Secure` unless this is 'false' (local plain-http development only; refused in production). */
   @IsIn(['true', 'false']) COOKIE_SECURE: string = 'true';
+  /**
+   * Demo data (DECISIONS 2026-11-08): load allowed only while 'true' (dev, and the VPS before launch). An env var, so a
+   * compromised admin session cannot turn it on; prelaunch-check fails while it is 'true' or any demo row exists.
+   */
+  @IsIn(['true', 'false']) DEMO_DATA_ALLOWED: string = 'false';
 
   // Login limits (owner, 2026-10-31). Only failed logins count.
   /** Failed logins per minute from one IP, all accounts together (owner: about 60-100; a school shares one IP). */
@@ -110,12 +123,20 @@ export class EnvVars {
   @IsOptional() @Matches(/^[A-Za-z0-9_-]{1,64}$/) HOUSEKEEPING_QUEUE_NAME?: string;
   /** Tests only: a run's own ambassador points queue (the referral sweep). Blank: "ambassador-points". */
   @IsOptional() @Matches(/^[A-Za-z0-9_-]{1,64}$/) AMBASSADOR_QUEUE_NAME?: string;
+  /** Tests only: a run's own certificates queue (the issue job). Blank: "certificates". */
+  @IsOptional() @Matches(/^[A-Za-z0-9_-]{1,64}$/) CERTIFICATES_QUEUE_NAME?: string;
+  /** Tests only: a run's own demo data queue (load and remove). Blank: "demo". */
+  @IsOptional() @Matches(/^[A-Za-z0-9_-]{1,64}$/) DEMO_QUEUE_NAME?: string;
 }
 
 const MIN_SECRET_LENGTH = 32;
 /** A random 32-byte secret (hex or base64) easily clears this; "aaaa…" or "abab…" do not. */
 const MIN_DISTINCT_CHARS = 10;
-/** Words that only appear in example values. Matching any of them means the secret was never really set. */
+/**
+ * Words that only appear in example values. Matching any of them means the secret was never really set. A random
+ * base64 value can contain one by chance ("xxxx", "FaKe": about 1 in 10,000); a hex one never can, since every word
+ * has a letter outside 0-9a-f. Hence hex in every "generate one with" (DECISIONS 2026-11-09).
+ */
 export const PLACEHOLDER = /(fake|change.?me|example|placeholder|dummy|sample|your.?secret|xxxx)/i;
 
 /**
@@ -125,12 +146,17 @@ export const PLACEHOLDER = /(fake|change.?me|example|placeholder|dummy|sample|yo
  */
 export function secretProblem(value: string): string | null {
   if (value.length < MIN_SECRET_LENGTH) return `must be at least ${MIN_SECRET_LENGTH} characters`;
-  if (PLACEHOLDER.test(value)) return 'looks like a placeholder';
+  if (PLACEHOLDER.test(value))
+    return 'looks like a placeholder (a random base64 value rarely contains one by chance: use hex)';
   if (new Set(value).size < MIN_DISTINCT_CHARS) return 'is too repetitive';
   return null;
 }
 
-export function validateEnv(raw: Record<string, unknown>): EnvVars {
+/**
+ * `app`: which process reads it. Only the API needs TOTP_ENCRYPTION_KEY (it seals and opens the secrets); the worker
+ * never touches them, so a missing key can stop the API but never the jobs (A2).
+ */
+export function validateEnv(raw: Record<string, unknown>, app: 'api' | 'worker' = 'api'): EnvVars {
   // `KEY=` in an env file means "not set": @IsOptional() only skips undefined, and a blank line copied from an
   // example must not stop the API (required variables still fail, as missing).
   const set = Object.fromEntries(Object.entries(raw).filter(([, value]) => value !== ''));
@@ -142,7 +168,7 @@ export function validateEnv(raw: Record<string, unknown>): EnvVars {
   }
   const problem = secretProblem(env.JWT_ACCESS_SECRET);
   if (problem) {
-    throw new Error(`JWT_ACCESS_SECRET ${problem}. Generate one with: openssl rand -base64 48`);
+    throw new Error(`JWT_ACCESS_SECRET ${problem}. Generate one with: openssl rand -hex 48`);
   }
   if (env.NODE_ENV === 'production' && !env.APP_URL) {
     throw new Error('APP_URL is required in production: email links are built from it');
@@ -158,7 +184,37 @@ export function validateEnv(raw: Record<string, unknown>): EnvVars {
       'COOKIE_SECURE=false is for local development only, never with NODE_ENV=production',
     );
   }
+  const totp = totpKeyProblem(env, app === 'api');
+  if (totp) throw new Error(totp);
   return env;
+}
+
+/**
+ * Why the two-factor key setting is unacceptable, or null. Each key: the signing-secret rules (length, no placeholder,
+ * not repetitive) and exactly 32 bytes. Required in production. Never includes a value.
+ */
+export function totpKeyProblem(
+  env: Pick<EnvVars, 'NODE_ENV' | 'TOTP_ENCRYPTION_KEY' | 'TOTP_ENCRYPTION_KEY_PREVIOUS'>,
+  requiredInProduction = true,
+): string | null {
+  const generate = 'Generate one with: openssl rand -hex 32';
+  for (const name of ['TOTP_ENCRYPTION_KEY', 'TOTP_ENCRYPTION_KEY_PREVIOUS'] as const) {
+    const value = env[name];
+    if (value === undefined) continue;
+    const problem = secretProblem(value);
+    if (problem) return `${name} ${problem}. ${generate}`;
+    if (!parseSecretBoxKey(value))
+      return `${name} must be 32 bytes as base64 or 64 hex characters. ${generate}`;
+  }
+  if (
+    requiredInProduction &&
+    env.NODE_ENV === 'production' &&
+    env.TOTP_ENCRYPTION_KEY === undefined
+  )
+    return `TOTP_ENCRYPTION_KEY is required in production (admin two-factor login). ${generate}`;
+  if (env.TOTP_ENCRYPTION_KEY_PREVIOUS !== undefined && env.TOTP_ENCRYPTION_KEY === undefined)
+    return 'TOTP_ENCRYPTION_KEY_PREVIOUS needs TOTP_ENCRYPTION_KEY';
+  return null;
 }
 
 /** https, or plain http on this machine only (the local stack runs in production mode on http://localhost:8080). */
@@ -189,7 +245,7 @@ export function emailConfigProblem(env: EnvVars): string | null {
 
 /** The worker's environment: everything the API needs, plus a usable email configuration. */
 export function validateWorkerEnv(raw: Record<string, unknown>): EnvVars {
-  const env = validateEnv(raw);
+  const env = validateEnv(raw, 'worker');
   const problem = emailConfigProblem(env);
   if (problem) throw new Error(`Invalid email configuration: ${problem}`);
   return env;

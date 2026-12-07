@@ -65,6 +65,8 @@ describe('GET /users/me and the options', () => {
   it("answers the session user's own profile, nothing more", async () => {
     const s = await student();
     const res = await call<StudentProfile>(env, 'GET', '/users/me', s.cookie);
+    // No round entry yet: the first round (core C6a).
+    const round1 = await prisma.round.findUniqueOrThrow({ where: { sortOrder: 1 } });
     expect(res.status).toBe(200);
     expect(res.json).toMatchObject({
       name: 'Rahim Uddin',
@@ -72,7 +74,7 @@ describe('GET /users/me and the options', () => {
       phone: s.user.phone,
       district: 'Dhaka',
       gradeLevel: { id: grades[0]!.id, label: grades[0]!.label },
-      currentRound: null,
+      currentRound: { id: round1.id, name: round1.name },
     });
     expect(res.text).not.toMatch(/passwordHash|password_hash|\$argon2|not-a-real-hash|isBlocked/);
   });
@@ -297,7 +299,10 @@ describe('POST /admin/users/:id/grade-level', () => {
     const manager = await sessionFor(env, prisma, { role: 'manager' });
     expect((await correct(manager.cookie, s.user.id, body)).status).toBe(403);
     const demoted = await sessionFor(env, prisma, { role: 'admin' });
-    await prisma.user.update({ where: { id: demoted.id }, data: { role: 'student' } });
+    await prisma.user.update({
+      where: { id: demoted.id },
+      data: { role: 'student', passwordHash: null },
+    });
     expect((await correct(demoted.cookie, s.user.id, body)).status).toBe(403);
     expect((await prisma.user.findUnique({ where: { id: s.user.id } }))!.gradeLevelId).toBe(
       grades[0]!.id,

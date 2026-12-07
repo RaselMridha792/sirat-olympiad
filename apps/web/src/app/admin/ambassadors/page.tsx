@@ -11,12 +11,14 @@ import {
   LinkPagination,
   PageHeader,
   SearchBox,
+  Tabs,
 } from '@sirat/ui';
 import { AdjustPointsButton } from '@/components/admin/AdjustPointsButton';
 import { AmbassadorButton } from '@/components/admin/AmbassadorButton';
 import { AmbassadorPointsEditor } from '@/components/admin/AmbassadorPointsEditor';
 import { AssignTaskButton } from '@/components/admin/AssignTaskButton';
 import { rankTone } from '@/components/status';
+import { DemoBadge } from '@/components/admin/demo/DemoBadge';
 import { getData } from '@/data';
 import { hrefWith, parsePageQuery, totalPages, type SearchParams } from '@/data/query';
 import { common } from '@/i18n/common';
@@ -27,6 +29,8 @@ import { requireAccess } from '@/lib/session';
 
 const PATH = '/admin/ambassadors';
 const PAGE_SIZE = 20;
+/** Columns shown from md up; below it their facts sit in the first cell, and the actions stay. */
+const WIDE = 'hidden md:table-cell';
 
 export async function generateMetadata(): Promise<Metadata> {
   const { m } = await getMessages(adminAmbassadorsMessages);
@@ -52,8 +56,10 @@ export default async function AdminAmbassadorsPage({
     getData(params),
   ]);
   const query = parsePageQuery(params, PAGE_SIZE);
+  // The admin view of the leaderboard (A4): the same list, the most points first.
+  const sort = params.sort === 'points' ? 'points' : undefined;
   const [list, points, tasks] = await Promise.all([
-    data.admin.listAmbassadors(query),
+    data.admin.listAmbassadors({ ...query, sort }),
     data.admin.getAmbassadorPoints(),
     data.admin.listTasks({ page: 1, pageSize: 50, status: 'active' }),
   ]);
@@ -74,6 +80,7 @@ export default async function AdminAmbassadorsPage({
             label={m.search.label}
             placeholder={m.search.placeholder}
             submitLabel={c.search.submit}
+            preserve={{ sort }}
             icon={<Search aria-hidden="true" size={16} />}
           />
         }
@@ -105,6 +112,22 @@ export default async function AdminAmbassadorsPage({
         <AmbassadorPointsEditor locale={locale} config={points} />
       </Card>
 
+      <div className="mb-4">
+        <Tabs
+          items={[
+            { key: 'newest', label: m.sort.newest, href: hrefWith(PATH, { q: query.q }) },
+            {
+              key: 'points',
+              label: m.sort.points,
+              href: hrefWith(PATH, { q: query.q, sort: 'points' }),
+            },
+          ]}
+          activeKey={sort ?? 'newest'}
+          label={m.sort.label}
+          linkAs={Link}
+        />
+      </div>
+
       {list.items.length === 0 ? (
         <EmptyState
           icon={<Users aria-hidden="true" size={24} />}
@@ -129,10 +152,30 @@ export default async function AdminAmbassadorsPage({
               header: m.table.ambassador,
               render: (a) => (
                 <div className="flex items-center gap-3">
-                  <Avatar name={a.name} size="sm" />
+                  {/* Decorative: on a phone its width goes to the actions instead. */}
+                  <span className="hidden md:inline-flex">
+                    <Avatar name={a.name} size="sm" />
+                  </span>
                   <div className="min-w-0">
-                    <p className="font-semibold text-ink">{a.name}</p>
-                    <p className="text-xs text-ink-muted">{a.email}</p>
+                    <p className="flex flex-wrap items-center gap-2 font-semibold text-ink">
+                      {a.name}
+                      <DemoBadge demo={a.demo} locale={locale} />
+                    </p>
+                    <p className="break-words text-xs text-ink-muted">{a.email}</p>
+                    {/* Below md the code, numbers and status columns are hidden: they show here instead. */}
+                    <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink md:hidden">
+                      <span className="rounded-control border border-line bg-page px-2 py-0.5 font-mono font-bold">
+                        {a.promoCode}
+                      </span>
+                      <span>
+                        {m.mobileFacts(
+                          formatNumber(locale, a.referralCount),
+                          formatNumber(locale, a.points),
+                        )}
+                      </span>
+                      {a.rankName ? <Badge tone={rankTone(a.rankName)}>{a.rankName}</Badge> : null}
+                      {a.approvedAt ? null : <Badge tone="neutral">{m.revoked}</Badge>}
+                    </p>
                   </div>
                 </div>
               ),
@@ -140,6 +183,8 @@ export default async function AdminAmbassadorsPage({
             {
               key: 'code',
               header: m.table.promoCode,
+              headerClassName: WIDE,
+              className: `${WIDE} px-5 py-4 text-sm`,
               render: (a) => (
                 <span className="whitespace-nowrap rounded-control border border-line bg-page px-2 py-1 font-mono text-xs font-bold text-ink">
                   {a.promoCode}
@@ -149,8 +194,8 @@ export default async function AdminAmbassadorsPage({
             {
               key: 'referrals',
               header: m.table.referrals,
-              headerClassName: 'text-center',
-              className: 'px-5 py-4 text-center',
+              headerClassName: `${WIDE} text-center`,
+              className: `${WIDE} px-5 py-4 text-center`,
               render: (a) => (
                 <Badge tone="success">
                   <span className="inline-flex items-center gap-1">
@@ -163,12 +208,15 @@ export default async function AdminAmbassadorsPage({
             {
               key: 'points',
               header: m.table.points,
-              className: 'px-5 py-4 text-sm font-semibold tabular-nums text-ink',
+              headerClassName: WIDE,
+              className: `${WIDE} px-5 py-4 text-sm font-semibold tabular-nums text-ink`,
               render: (a) => formatNumber(locale, a.points),
             },
             {
               key: 'rank',
               header: m.table.rank,
+              headerClassName: WIDE,
+              className: `${WIDE} px-5 py-4 text-sm`,
               render: (a) =>
                 a.rankName ? (
                   <Badge tone={rankTone(a.rankName)}>{a.rankName}</Badge>
@@ -179,7 +227,8 @@ export default async function AdminAmbassadorsPage({
             {
               key: 'approved',
               header: m.table.approved,
-              className: 'whitespace-nowrap px-5 py-4 text-sm text-ink',
+              headerClassName: WIDE,
+              className: `${WIDE} whitespace-nowrap px-5 py-4 text-sm text-ink`,
               render: (a) =>
                 a.approvedAt ? (
                   formatDate(locale, a.approvedAt)
@@ -190,7 +239,8 @@ export default async function AdminAmbassadorsPage({
             {
               key: 'joined',
               header: m.table.joined,
-              className: 'whitespace-nowrap px-5 py-4 text-sm text-ink-muted',
+              headerClassName: WIDE,
+              className: `${WIDE} whitespace-nowrap px-5 py-4 text-sm text-ink-muted`,
               render: (a) => formatDate(locale, a.createdAt),
             },
             {
@@ -220,7 +270,7 @@ export default async function AdminAmbassadorsPage({
         page={list.page}
         totalPages={pages}
         linkAs={Link}
-        hrefFor={(page) => hrefWith(PATH, { q: query.q, page })}
+        hrefFor={(page) => hrefWith(PATH, { q: query.q, sort, page })}
         label={c.pagination.label}
         prevLabel={c.pagination.prev}
         nextLabel={c.pagination.next}

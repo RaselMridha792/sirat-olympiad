@@ -39,19 +39,13 @@ const FORM_CODES: ReadonlySet<string> = new Set<CodeKey>([
   'EMAIL_IN_PROGRESS',
   'PHONE_REGISTERED',
   'PROMO_INVALID',
+  'PROMO_USED_UP',
   'GRADE_LEVEL_UNKNOWN',
   'START_IN_PROGRESS',
   'PAYMENT_START_FAILED',
   'TOO_MANY_ATTEMPTS',
   'START_OVER',
 ]);
-
-/** The API's password policy texts (apps/api/src/modules/auth/password-policy.ts), matched exactly. */
-const PASSWORD_POLICY: Record<string, InvalidKey> = {
-  'Password must be at least 8 characters': 'passwordShort',
-  'Password must be at most 128 characters': 'passwordLong',
-  'This password is too common. Choose another one': 'passwordCommon',
-};
 
 export function registrationProblem(answer: Answer | null): RegistrationProblem {
   if (!answer) return { kind: 'form', text: 'network' };
@@ -63,16 +57,14 @@ export function registrationProblem(answer: Answer | null): RegistrationProblem 
     const field = FIELD_OF[known];
     return field ? { kind: 'field', field, text: known } : { kind: 'form', text: known };
   }
-  if (status === 400) {
-    const details = Array.isArray(body?.details) ? (body.details as unknown[]) : [];
-    const rule = details.map((d) => PASSWORD_POLICY[String(d)]).find(Boolean);
-    return rule
-      ? { kind: 'field', field: 'password', text: rule }
-      : { kind: 'form', text: 'invalid' };
-  }
+  if (status === 400) return { kind: 'form', text: 'invalid' };
   // 429 from the IP throttle or nginx, 5xx, or an answer this page does not know: try again later.
   return { kind: 'form', text: 'busy' };
 }
+
+/** True when the start refused the promo code itself: its quote is dead, so the wizard prices it again. */
+export const refusesPromoCode = (problem: RegistrationProblem): boolean =>
+  problem.kind === 'field' && problem.field === 'promoCode';
 
 /** The bn/en text of a problem's key. */
 export function problemText(

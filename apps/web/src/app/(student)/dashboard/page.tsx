@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import {
   EXAM_MAX_DURATION_MINUTES,
+  maskParticipantId,
   REGISTRATION_STATE_LABELS,
   type AnnouncementItem,
   type StudentHome,
@@ -53,7 +54,7 @@ type NextExam = StudentHome['nextExam'];
 const FOCUS_ON_DARK =
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white';
 const TEXT_LINK =
-  'inline-flex items-center gap-1.5 text-sm font-semibold text-secondary hover:underline';
+  'inline-flex min-h-6 items-center gap-1.5 text-sm font-semibold text-secondary hover:underline';
 
 /** Spaced capitals suit Latin labels only: Bangla has no case, and wide tracking hurts legibility. */
 function spacedCaps(locale: Locale, tracking: string): string | undefined {
@@ -169,6 +170,16 @@ function RegistrationCard({
       </div>
       <DetailList
         items={[
+          {
+            label: r.participantId,
+            value: (
+              // Masked on the server (the login secret): the full ID shows only on the admit card page, and on
+              // payments' result page at the moment it is issued (lead, 2026-11-11).
+              <span className="font-mono" translate="no">
+                {maskParticipantId(registration.participantId)}
+              </span>
+            ),
+          },
           { label: r.registeredOn, value: formatDate(locale, registration.registeredAt) },
           { label: r.payment, value: c.paymentStatus[payment.status] },
           { label: r.invoice, value: <span className="font-mono">{payment.invoiceNumber}</span> },
@@ -178,6 +189,12 @@ function RegistrationCard({
           },
         ]}
       />
+      <Link
+        href="/dashboard/admit-card"
+        className={buttonClasses({ size: 'sm', className: 'self-start' })}
+      >
+        {r.admitCard}
+      </Link>
     </Card>
   );
 }
@@ -212,7 +229,7 @@ function Hero({ name, round, copy }: { name: string; round: CurrentRound | null;
             className="text-3xl font-black leading-tight tracking-tight sm:text-4xl lg:text-5xl"
           >
             {m.hero.welcome}
-            <span className="mt-1 block break-words text-primary md:mt-2">{name}</span>
+            <span className="mt-1 block break-words text-accent md:mt-2">{name}</span>
           </h1>
           <p className="mt-5 max-w-xl text-sm font-medium leading-relaxed text-white/80 md:text-base">
             {m.hero.lead}
@@ -288,6 +305,17 @@ function RoundCard({ round, copy }: { round: CurrentRound | null; copy: Copy }) 
             ) : (
               <p className="mt-4 text-sm leading-relaxed text-white/80">{roundLine(round, m)}</p>
             )}
+            {round.type === 'video' ? (
+              <Link
+                href="/dashboard/round"
+                className={cn(
+                  'mt-4 inline-flex text-sm font-bold text-white underline-offset-4 hover:underline',
+                  FOCUS_ON_DARK,
+                )}
+              >
+                {m.round.open}
+              </Link>
+            ) : null}
           </>
         ) : (
           <>

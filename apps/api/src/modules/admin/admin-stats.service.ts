@@ -103,6 +103,7 @@ export class AdminStatsService {
       revoked,
       referred,
       daily,
+      rounds,
     ] = await this.prisma.$transaction(
       [
         this.prisma.registration.count(),
@@ -137,6 +138,22 @@ export class AdminStatsService {
           FROM "registrations"
           WHERE "created_at" >= ${start}
           GROUP BY 1`,
+        // Entries in the second round and in the final round (core C6a); null while that round does not exist. Each
+        // side counts its rounds in its own order (demo data has its own Round 1, sort orders 101-110). A real round
+        // counts first, a demo one only while there is no real one: a client demo shows its numbers, and a real
+        // season never mixes with them.
+        this.prisma.$queryRaw<{ second: number | null; finalists: number | null }[]>`
+          WITH ranked AS (
+            SELECT r."id", r."type"::text AS "type", (r."demo_batch_id" IS NOT NULL) AS "demo",
+                   row_number() OVER (PARTITION BY (r."demo_batch_id" IS NOT NULL) ORDER BY r."sort_order") AS "n"
+            FROM "rounds" r
+          ),
+          second AS (SELECT "id" FROM ranked WHERE "n" = 2 ORDER BY "demo" LIMIT 1),
+          final AS (SELECT "id" FROM ranked WHERE "type" = 'final' ORDER BY "demo" LIMIT 1)
+          SELECT (SELECT count(e."id")::int FROM second s LEFT JOIN "round_entries" e ON e."round_id" = s."id"
+                  GROUP BY s."id") AS "second",
+                 (SELECT count(e."id")::int FROM final f LEFT JOIN "round_entries" e ON e."round_id" = f."id"
+                  GROUP BY f."id") AS "finalists"`,
       ],
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
     );
@@ -158,8 +175,8 @@ export class AdminStatsService {
         pendingPayments: paymentsByStatus.initiated + paymentsByStatus.pending,
         activeAttempts: exam.in_progress,
         submittedAttempts: exam.submitted + exam.expired + exam.scored,
-        secondRound: null,
-        finalists: null,
+        secondRound: rounds[0]?.second ?? null,
+        finalists: rounds[0]?.finalists ?? null,
       },
       registrationsDaily: days.map((date) => ({ date, count: perDay.get(date) ?? 0 })),
       byCategory: CATEGORIES.map((category) => ({

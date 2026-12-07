@@ -1,4 +1,16 @@
-import { BookOpen, Gift, Home, Megaphone, Trophy, User, Users, UsersRound } from 'lucide-react';
+import {
+  BookOpen,
+  Flag,
+  Gift,
+  Home,
+  IdCard,
+  Medal,
+  Megaphone,
+  Trophy,
+  User,
+  Users,
+  UsersRound,
+} from 'lucide-react';
 import { initialOf, type NavItem } from '@sirat/ui';
 import { LogoutButton } from '@/components/auth/LogoutButton';
 import { I18nProvider } from '@/components/I18nProvider';
@@ -25,6 +37,11 @@ export default async function StudentLayout({ children }: { children: React.Reac
   ]);
   const items: NavItem[] = [
     { href: '/dashboard', label: m.nav.home, icon: <Home size={20} aria-hidden /> },
+    {
+      href: '/dashboard/admit-card',
+      label: m.nav.admitCard,
+      icon: <IdCard size={20} aria-hidden />,
+    },
     { href: '/dashboard/profile', label: m.nav.profile, icon: <User size={20} aria-hidden /> },
     { href: '/dashboard/exam', label: m.nav.exams, icon: <BookOpen size={20} aria-hidden /> },
     { href: '/dashboard/book', label: m.nav.book, icon: <Gift size={20} aria-hidden /> },
@@ -37,6 +54,12 @@ export default async function StudentLayout({ children }: { children: React.Reac
       href: '/dashboard/announcements',
       label: m.nav.announcements,
       icon: <Megaphone size={20} aria-hidden />,
+    },
+    { href: '/dashboard/round', label: m.nav.round, icon: <Flag size={20} aria-hidden /> },
+    {
+      href: '/dashboard/certificates',
+      label: m.nav.certificates,
+      icon: <Medal size={20} aria-hidden />,
     },
     { href: '/dashboard/team', label: m.nav.team, icon: <UsersRound size={20} aria-hidden /> },
     ...(canOpen('/dashboard/ambassador', user.role)
@@ -64,7 +87,12 @@ export default async function StudentLayout({ children }: { children: React.Reac
               <LogoutButton locale={locale} tone="shell" />
             </>
           }
-          labels={{ nav: c.nav.main, openMenu: c.nav.openMenu, closeMenu: c.nav.closeMenu }}
+          labels={{
+            nav: c.nav.main,
+            openMenu: c.nav.openMenu,
+            closeMenu: c.nav.closeMenu,
+            skip: c.nav.skip,
+          }}
           items={items}
           userName={user.name}
           // Worked out here on the server: the browser may split a Bangla name differently.

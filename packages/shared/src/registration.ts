@@ -101,6 +101,7 @@ export const REGISTRATION_ERROR_CODES = [
   'EMAIL_IN_PROGRESS',
   'PHONE_REGISTERED',
   'PROMO_INVALID',
+  'PROMO_USED_UP',
   'GRADE_LEVEL_UNKNOWN',
   'START_IN_PROGRESS',
   'START_REQUEST_REUSED',
@@ -156,8 +157,6 @@ export const REGISTRATION_FORM = {
   nameMin: 2,
   nameMax: 100,
   emailMax: 254,
-  passwordMin: 8,
-  passwordMax: 128,
   institutionMin: 2,
   institutionMax: 150,
   promoCodePattern: '^[A-Za-z0-9_-]{3,40}$',
@@ -180,7 +179,6 @@ export interface StartRegistrationInput {
   name: string;
   phone: string;
   email: string;
-  password: string;
   district: string;
   institution: string;
   educationType: string;
@@ -188,12 +186,26 @@ export interface StartRegistrationInput {
   promoCode?: string;
 }
 
+/**
+ * Which checkout `paymentUrl` opens. 'paystation': the real gateway, followed over https only. 'fake': the dev/CI fake
+ * server, which may be http. The API says 'fake' only while PAYSTATION_ENV=fake, which it refuses in production.
+ */
+export type CheckoutGateway = 'paystation' | 'fake';
+
 /** 201 from start and retry: the PayStation checkout to send the browser to. */
 export interface StartRegistrationResult {
   paymentUrl: string;
+  gateway: CheckoutGateway;
   invoiceNumber: string;
   amountMinor: number;
-  currency: string;
+  /** Always BDT (settings.currency is CHECKed to it), as the API's StartResponse says. */
+  currency: 'BDT';
+}
+
+/** 200 from POST /registrations/current/resume: the open checkout again. */
+export interface ResumeRegistrationResult {
+  paymentUrl: string;
+  gateway: CheckoutGateway;
 }
 
 /** GET /registrations/current: this browser's attempt (the `sirat_reg` cookie). No personal data. */
@@ -205,7 +217,15 @@ export interface CurrentRegistration {
   expiresAt: string | null;
   canResume: boolean;
   canRetry: boolean;
+  /**
+   * The new participant ID (canonical), only while `completed` and for PARTICIPANT_ID_SHOWN_HOURS after it: the
+   * cookie can outlive the visit on a shared computer, and the email and the dashboard keep it. Otherwise null.
+   */
+  participantId: string | null;
 }
+
+/** How long the result page may show a new participant ID after the registration completes. */
+export const PARTICIPANT_ID_SHOWN_HOURS = 24;
 
 /** GET /registrations/me: the logged-in student's registration and its payment. */
 export type MyRegistration =
@@ -213,6 +233,8 @@ export type MyRegistration =
   | {
       registered: true;
       registeredAt: string;
+      /** Canonical (e.g. ON48210937552); show it with formatParticipantId. */
+      participantId: string;
       category: Category | null;
       gradeLevel: string | null;
       payment: {
@@ -313,4 +335,18 @@ export interface AdminSetting {
   key: AdminSettingKey;
   value: string | number | boolean | null;
   updatedAt: string;
+}
+
+/*
+ * Demo data (exam's framework; payments' part: registrations, payments, book orders). Demo rows carry these markers,
+ * and nothing real may: the registration form refuses the email domain, the payment config refuses the label, and a
+ * real account's invoice prefix is 1-3 characters, so DEMO never collides.
+ */
+export const DEMO_EMAIL_DOMAIN = 'demo.sirat.invalid';
+export const DEMO_ACCOUNT_LABEL = 'demo';
+export const DEMO_INVOICE_PREFIX = 'DEMO';
+
+/** True for an address on the demo marker domain (exactly that domain, any case). */
+export function isDemoEmail(email: string): boolean {
+  return email.trim().toLowerCase().endsWith(`@${DEMO_EMAIL_DOMAIN}`);
 }
