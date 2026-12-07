@@ -148,7 +148,10 @@ describe('who may import', () => {
 
   it('re-reads the role on the write: a demoted admin with a valid token gets 403', async () => {
     const exam = await draft();
-    await prisma.user.update({ where: { id: admin.id }, data: { role: 'student' } });
+    await prisma.user.update({
+      where: { id: admin.id },
+      data: { role: 'student', passwordHash: null },
+    });
     expect((await upload(exam.id, GOOD, false)).status).toBe(403);
     expect(await questionsOf(exam.id)).toHaveLength(0);
   });

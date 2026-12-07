@@ -66,7 +66,6 @@ describe('StartRegistrationDto (plan Q2, owner-approved fields)', () => {
     name: '  Ayesha   Rahman ',
     phone: '+880 1712-345678',
     email: ' Ayesha@Example.ORG ',
-    password: 'Blue-river-moon-42',
     district: 'Dhaka',
     institution: 'Sirat School',
     educationType: EDUCATION_TYPES[0],
@@ -74,7 +73,12 @@ describe('StartRegistrationDto (plan Q2, owner-approved fields)', () => {
   };
   const check = (body: Record<string, unknown>) => {
     const dto = plainToInstance(StartRegistrationDto, body);
-    return { dto, errors: validateSync(dto).map((e) => e.property) };
+    return {
+      dto,
+      errors: validateSync(dto, { whitelist: true, forbidNonWhitelisted: true }).map(
+        (e) => e.property,
+      ),
+    };
   };
 
   it('normalises the phone, the email and spaces in the name', () => {
@@ -91,8 +95,7 @@ describe('StartRegistrationDto (plan Q2, owner-approved fields)', () => {
     ['phone', '01212345678'],
     ['phone', '1712345678'],
     ['email', 'not-an-email'],
-    ['password', 'short'],
-    ['password', 'password1'],
+    ['password', 'Blue-river-moon-42'],
     ['district', 'Dacca'],
     ['educationType', 'Other'],
     ['gradeLevelId', 'class-8'],

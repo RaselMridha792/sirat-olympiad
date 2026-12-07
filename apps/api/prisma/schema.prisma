@@ -309,7 +309,7 @@ model PendingRegistration {
   email           String                    @db.Citext
   phone           String // normalised 01XXXXXXXXX
   name            String
-  payload         Json? // rest of the form incl. the argon2id password hash; NULL once completed (retention)
+  payload         Json? // rest of the form (no password since P2); NULL once completed (retention)
   payloadVersion  Int                       @default(1) @map("payload_version")
   startRequestId  String                    @unique @map("start_request_id") @db.Uuid // double-click idempotency
   resumeTokenHash String                    @unique @map("resume_token_hash") // SHA-256 of the sirat_reg cookie
