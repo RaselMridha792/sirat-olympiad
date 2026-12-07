@@ -137,7 +137,10 @@ describe('approve and revoke', () => {
       expect((await call(env, 'GET', '/admin/ambassadors', other.cookie)).status).toBe(403);
     }
     const demoted = await sessionFor(env, prisma, { role: 'admin' });
-    await prisma.user.update({ where: { id: demoted.id }, data: { role: 'student' } });
+    await prisma.user.update({
+      where: { id: demoted.id },
+      data: { role: 'student', passwordHash: null },
+    });
     expect((await approve(user.id, demoted.cookie)).status).toBe(403);
     expect(await prisma.ambassadorProfile.count({ where: { userId: user.id } })).toBe(0);
   });

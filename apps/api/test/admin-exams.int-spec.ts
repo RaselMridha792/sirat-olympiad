@@ -128,7 +128,10 @@ describe('who may manage exams', () => {
 
   it('re-reads the role on every write: a demoted admin with a valid token gets 403', async () => {
     const demoted = await login('admin');
-    await prisma.user.update({ where: { id: demoted.id }, data: { role: 'student' } });
+    await prisma.user.update({
+      where: { id: demoted.id },
+      data: { role: 'student', passwordHash: null },
+    });
     expect((await call('POST', '/admin/exams', examBody(), demoted.cookie)).status).toBe(403);
   });
 });

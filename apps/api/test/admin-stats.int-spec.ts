@@ -281,7 +281,10 @@ describe('who may read it', () => {
       expect([role, (await stats(other.cookie)).status]).toEqual([role, 403]);
     }
     const demoted = await sessionFor(env, prisma, { role: 'admin' });
-    await prisma.user.update({ where: { id: demoted.id }, data: { role: 'student' } });
+    await prisma.user.update({
+      where: { id: demoted.id },
+      data: { role: 'student', passwordHash: null },
+    });
     expect((await stats(demoted.cookie)).status).toBe(403);
     const blocked = await sessionFor(env, prisma, { role: 'manager' });
     await prisma.user.update({ where: { id: blocked.id }, data: { isBlocked: true } });
