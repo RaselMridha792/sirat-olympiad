@@ -25,6 +25,8 @@ COPY --from=build /repo/tsconfig.base.json ./
 COPY --from=build /repo/apps/api/package.json /repo/apps/api/tsconfig.json ./apps/api/
 COPY --from=build /repo/apps/api/node_modules ./apps/api/node_modules
 COPY --from=build /repo/apps/api/prisma ./apps/api/prisma
+# A restrictive checkout umask can leave these root-owned files unreadable to the non-root migrate user.
+RUN chmod -R a+rX ./apps/api/prisma
 WORKDIR /repo/apps/api
 USER node
 CMD ["sh", "-c", "node_modules/.bin/prisma migrate deploy && node_modules/.bin/tsx prisma/runtime-role.ts && node_modules/.bin/tsx prisma/seed.ts"]
