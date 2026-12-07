@@ -3,7 +3,7 @@
 # root; deploy.sh and git run as the user `deploy`. Not to be run on its own.
 #   setup: a bare "origin" (main and this checkout's HEAD), the clone, commits B-E on branch `rehearsal`, throwaway
 #          secrets, a self-signed certificate for sirat-rh.test, .env.deploy in rehearsal mode
-#   0. preflight refusals: root, .env mode, an exported DATABASE_URL, a dirty tree
+#   0. preflight refusals: root, .env mode, an exported POSTGRES_APP_PASSWORD, a dirty tree
 #   1. --first, then release A          2. release B (a migration) under a request loop
 #   3. the RUNBOOK's scale, create-admin and worker commands: release B's images, no build
 #   4. C, whose API fails at boot: rolled back to B by itself, timed
@@ -95,8 +95,10 @@ note "A=${A:0:7} B=${B:0:7} C=${C:0:7} D=${D:0:7} E=${E:0:7}"
 # Throwaway secrets, never printed; a self-signed certificate the tools container trusts.
 hex() { head -c "$1" /dev/urandom | od -An -tx1 | tr -d ' \n'; }
 pw=$(hex 24)
+apppw=$(hex 32)
 jwt=$(hex 32)
 sed -e "s|^APP_URL=.*|APP_URL=https://$HOST|" -e "s|change-me-fake|$pw|g" -e "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$pw|" \
+  -e "s|^POSTGRES_APP_PASSWORD=.*|POSTGRES_APP_PASSWORD=$apppw|" \
   -e "s|^JWT_ACCESS_SECRET=.*|JWT_ACCESS_SECRET=$jwt|" -e "s|^EMAIL_PROVIDER=.*|EMAIL_PROVIDER=mailpit|" \
   -e "s|^EMAIL_FROM=.*|EMAIL_FROM=Sirat rehearsal <no-reply@$HOST>|" -e "s|^PAYSTATION_ENV=.*|PAYSTATION_ENV=|" \
   -e "s|^SECURITY_ALERT_EMAIL=.*|SECURITY_ALERT_EMAIL=|" "$CLONE_DIR/.env.example" > /tmp/rh.env
@@ -104,7 +106,7 @@ printf 'MAILPIT_URL=http://mailpit:8025\n' >> /tmp/rh.env
 printf 'TOTP_ENCRYPTION_KEY=%s\n' "$(hex 32)" >> /tmp/rh.env # production mode requires the admin 2FA key
 install -o deploy -m 600 /tmp/rh.env "$CLONE_DIR/.env"
 rm -f /tmp/rh.env
-unset pw jwt
+unset pw apppw jwt
 in_clone openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 2 -subj "/CN=$HOST" \
   -addext "subjectAltName=DNS:$HOST" -keyout infra/nginx/certs/origin.key -out infra/nginx/certs/origin.pem 2> /dev/null
 cp "$CLONE_DIR/infra/nginx/certs/origin.pem" /usr/local/share/ca-certificates/sirat-rh.crt
@@ -132,8 +134,8 @@ in_clone chmod 644 .env
 s=0; deploy "$A" > /dev/null || s=$?
 check ".env not 600: refused" test "$s" -ne 0 -a -n "$(grep -F '.env must be mode 600' "$OUT/last.log")"
 in_clone chmod 600 .env
-s=0; (cd "$CLONE_DIR" && su-exec deploy env HOME=/home/deploy DATABASE_URL=postgresql://x@elsewhere/x bash scripts/deploy.sh "$A") > "$OUT/last.log" 2>&1 || s=$?
-check "an exported DATABASE_URL: refused" test "$s" -ne 0 -a -n "$(grep -F 'DATABASE_URL is exported' "$OUT/last.log")"
+s=0; (cd "$CLONE_DIR" && su-exec deploy env HOME=/home/deploy POSTGRES_APP_PASSWORD=exported-elsewhere bash scripts/deploy.sh "$A") > "$OUT/last.log" 2>&1 || s=$?
+check "an exported POSTGRES_APP_PASSWORD: refused" test "$s" -ne 0 -a -n "$(grep -F 'POSTGRES_APP_PASSWORD is exported' "$OUT/last.log")"
 in_clone sh -c 'echo "local change" >> README.md'
 s=0; deploy "$A" > /dev/null || s=$?
 check "a dirty tree: refused" test "$s" -ne 0 -a -n "$(grep -F 'local changes' "$OUT/last.log")"

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # L7's round trip, inside run-restore-roundtrip.sh's tools container (as root; not to be run on its own). A source in
-# its own project (sirat-drill-src: Postgres and Redis only, throwaway settings): migrations, admin A, a dump, admin B.
+# its own project (sirat-drill-src: Postgres, PgBouncer and Redis only, throwaway settings): migrations, admin A, a dump, admin B.
 # Then restore-drill.sh restores the dump into sirat-drill (--keep): A logs in (204), B does not (401). Then
 # restore.sh --mode beside restores it again over the running drill: the names are swapped, the old database is kept,
 # and the logins answer the same. Everything is wiped at the end.
@@ -31,7 +31,8 @@ printf 'TOTP_ENCRYPTION_KEY=%s\n' "$(hex 32)" >> "$OUT/src.env" # production mod
 unset pw
 export DRILL_ENV_FILE="$OUT/src.env"
 SDC=(docker compose -p "$S" --env-file "$OUT/src.env" -f infra/docker-compose.yml -f infra/backup/drill.compose.yml)
-"${SDC[@]}" up -d --no-build --wait postgres redis-cache redis-queue > /dev/null
+# PgBouncer too: the create-admin CLI runs in the api image, which reaches Postgres as sirat_app through it (L8).
+"${SDC[@]}" up -d --no-build --wait postgres pgbouncer redis-cache redis-queue > /dev/null
 out=$("${SDC[@]}" run --rm --no-deps -T migrate 2>&1) || { echo "$out" | tail -n 20; exit 1; }
 admin() { # admin <letter> <password>
   printf '%s\n' "$2" | "${SDC[@]}" run --rm --no-deps -T api node dist/cli/create-admin.js --password-stdin \

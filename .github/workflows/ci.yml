@@ -257,6 +257,10 @@ jobs:
             UNION SELECT '_prisma_migrations' WHERE has_table_privilege('sirat_app', 'public._prisma_migrations', 'SELECT')
             UNION SELECT 'TEMPORARY for PUBLIC' WHERE has_database_privilege('public', current_database(), 'TEMPORARY')")
           [ -z "$wrong" ] || { echo "::error::the migrations leave too many rights: $wrong"; exit 1; }
+          # Outside the dev cluster the key is required: an empty one stops the job (exit 2) before any login.
+          empty=$(POSTGRES_APP_PASSWORD= pnpm exec tsx prisma/runtime-role.ts 2>&1) && code=0 || code=$?
+          [ "$code" = 2 ] && grep -qF 'POSTGRES_APP_PASSWORD is required' <<<"$empty" ||
+            { echo "::error::an empty POSTGRES_APP_PASSWORD must stop the job with exit 2 (got $code)"; exit 1; }
           # Undo one thing per repair step: the tests below fail if runtime-role.ts skips one.
           psql -h localhost -U sirat -d sirat_test -q -c "GRANT UPDATE, DELETE ON audit_logs TO sirat_app" \
             -c "GRANT TEMPORARY ON DATABASE sirat_test TO PUBLIC" -c "ALTER DATABASE sirat_test RESET lock_timeout" \
@@ -307,6 +311,11 @@ jobs:
           $DCD logs migrate | grep -q 'config seed done' || { echo "::error::config seed did not run"; exit 1; }
           $DCD logs migrate | grep -q 'runtime role ready: sirat_app (login and password set)' ||
             { echo "::error::the migrate job did not set up the runtime role"; exit 1; }
+          # The API and the worker connect as the runtime role through PgBouncer (L8), never as the superuser.
+          for s in api worker; do
+            grep -q 'database role=sirat_app superuser=false' <<<"$($DCD logs "$s")" ||
+              { echo "::error::$s does not connect to Postgres as sirat_app"; exit 1; }
+          done
       - name: Through nginx - readiness (DB + both Redis), liveness and the web app
         run: |
           curl -fsS http://127.0.0.1:8080/api/ready
@@ -428,11 +437,11 @@ jobs:
           # The word is padded to 8 columns (N/A takes 5 spaces). The disk line depends on the runner, so it is not asserted.
           bad=$(grep -vE '^(PASS|FAIL|N/A|MANUAL) +[a-zA-Z.]|^prelaunch-check: ' <<< "$out" || true)
           [ -z "$bad" ] || { echo "::error::a line that is not PASS, FAIL, N/A or MANUAL"; exit 1; }
-          for v in $(grep -E '^(JWT_ACCESS_SECRET|POSTGRES_PASSWORD|TOTP_ENCRYPTION_KEY)=' .env | cut -d= -f2-); do
+          for v in $(grep -E '^(JWT_ACCESS_SECRET|POSTGRES_PASSWORD|POSTGRES_APP_PASSWORD|TOTP_ENCRYPTION_KEY)=' .env | cut -d= -f2-); do
             ! grep -qF -- "$v" <<< "$out" || { echo "::error::a secret value reached the output"; exit 1; }
           done
-          # The dev stack's api and worker connect as the database owner (a superuser) until L8: the role line must FAIL
-          # here, and only because of the role (the boot line itself is there).
+          # Compose builds DATABASE_URL from POSTGRES_APP_PASSWORD in L8; the boot-line check below verifies the
+          # actual role used by every API and worker.
           for s in api worker; do
             docker logs "$(docker ps -q --filter label=com.docker.compose.project=sirat --filter "label=com.docker.compose.service=$s" | sed -n 1p)" 2>&1 |
               grep -qE 'database role=[^ "]+ superuser=(true|false)' || { echo "::error::no database role boot line in $s"; exit 1; }
@@ -443,7 +452,7 @@ jobs:
             'PASS    every API logs two-factor=on (admin 2FA enforced)' \
             'PASS    admin 2FA is required for admin and manager (settings two_factor_required_roles)' \
             'FAIL    no development marker on Postgres' 'FAIL    no Mailpit in the project' 'FAIL    APP_URL is https' \
-            'FAIL    every API and worker logs database role=sirat_app superuser=false (L8)' \
+            'PASS    POSTGRES_APP_PASSWORD is set and differs from POSTGRES_PASSWORD (L8)' \
             'N/A     the newest off-server backup is under 26 h old (on the VPS only)' \
             'PASS    no trusted load-test generators (scripts/loadtest-generators.sh off)'; do
             grep -qxF -- "$line" <<< "$out" || { echo "::error::expected: $line"; exit 1; }
