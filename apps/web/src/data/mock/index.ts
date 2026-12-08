@@ -7,6 +7,8 @@ import {
   type AdminDiscountCode,
   type AdminRound,
   type AdminCertificateRow,
+  type AdminCertificateTemplate,
+  type AdminCertificateTemplateRow,
   type JuryEntryRow,
   BD_DISTRICTS,
   type AdminAnnouncement,
@@ -64,6 +66,69 @@ import {
 import { auditMatches, mockAudit } from './audit.ts';
 import { withLeakCanaries } from './leak.ts';
 import { emptyPage, matches, paginate } from './paging.ts';
+
+/** Certificate templates (exam C1): a participation template whose version 2 is active, and a winner draft. */
+const MOCK_TEMPLATES: AdminCertificateTemplate[] = [1, 2, 3].map((n) => ({
+  id: `tpl-${n}`,
+  lineageId: n < 3 ? 'tl-participation' : 'tl-winner',
+  version: n < 3 ? n : 1,
+  type: n < 3 ? 'participation' : 'winner',
+  titleEn: n < 3 ? 'Certificate of Participation' : 'Winner’s Certificate',
+  titleBn: n < 3 ? 'অংশগ্রহণের সনদ' : 'বিজয়ীর সনদ',
+  bodyEn:
+    n < 3
+      ? 'This certifies that {name} took part in {round} of the Sirat Leadership Olympiad on {date}.'
+      : 'This certifies that {name} won {round} of the Sirat Leadership Olympiad on {date}.',
+  bodyBn:
+    n < 3
+      ? 'এই মর্মে প্রত্যয়ন করা হচ্ছে যে {name} {date} তারিখে সিরাত লিডারশিপ অলিম্পিয়াডের {round}-এ অংশ নিয়েছেন।'
+      : 'এই মর্মে প্রত্যয়ন করা হচ্ছে যে {name} {date} তারিখে সিরাত লিডারশিপ অলিম্পিয়াডের {round}-এ বিজয়ী হয়েছেন।',
+  active: n === 2,
+  signatories:
+    n === 1
+      ? []
+      : [
+          {
+            position: 1,
+            nameEn: 'Convener',
+            nameBn: 'আহ্বায়ক',
+            titleEn: 'Organising Committee',
+            titleBn: 'আয়োজক কমিটি',
+            imageId: null,
+          },
+        ],
+  createdAt: `2026-11-1${n}T06:00:00.000Z`,
+  createdByName: 'Admin',
+  issuedCount: n === 2 ? 24 : 0,
+}));
+const MOCK_TEMPLATE_ROWS: AdminCertificateTemplateRow[] = [
+  {
+    lineageId: 'tl-participation',
+    type: 'participation',
+    latest: {
+      id: 'tpl-2',
+      version: 2,
+      titleEn: MOCK_TEMPLATES[1]!.titleEn,
+      titleBn: MOCK_TEMPLATES[1]!.titleBn,
+      createdAt: MOCK_TEMPLATES[1]!.createdAt,
+    },
+    active: { id: 'tpl-2', version: 2 },
+    versions: 2,
+  },
+  {
+    lineageId: 'tl-winner',
+    type: 'winner',
+    latest: {
+      id: 'tpl-3',
+      version: 1,
+      titleEn: MOCK_TEMPLATES[2]!.titleEn,
+      titleBn: MOCK_TEMPLATES[2]!.titleBn,
+      createdAt: MOCK_TEMPLATES[2]!.createdAt,
+    },
+    active: null,
+    versions: 1,
+  },
+];
 
 /**
  * DEV-ONLY data source. Behaves like the planned API: server-side paging and search, the server
@@ -1150,6 +1215,21 @@ export function createMockSource(state: MockState | null): DataSource {
             return paginate(rows, query);
           },
           () => emptyPage<AdminCertificateRow>(query),
+        ),
+
+      listCertificateTemplates: (query) =>
+        run(
+          () => {
+            const rows = MOCK_TEMPLATE_ROWS.filter((r) => !query.type || r.type === query.type);
+            return paginate(rows, query);
+          },
+          () => emptyPage<AdminCertificateTemplateRow>(query),
+        ),
+
+      getCertificateTemplate: (id) =>
+        run(
+          () => MOCK_TEMPLATES.find((t) => t.id === id) ?? null,
+          () => null,
         ),
 
       listRounds: () =>
