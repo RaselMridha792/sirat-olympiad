@@ -142,6 +142,7 @@ model User {
   juryScores             JuryScore[]
   certificates           Certificate[]
   announcements          Announcement[]
+  learningResources      LearningResource[]
   registrationAttempt    PendingRegistration?    @relation("AttemptUser")
   referredAttempts       PendingRegistration[]   @relation("AttemptReferrer")
   bookOrder              BookOrder?              @relation("BookOrderOwner")
@@ -887,6 +888,26 @@ model Announcement {
   @@index([createdById])
   @@index([demoBatchId])
   @@map("announcements")
+}
+
+/// Learning resources ("My Courses", S16): links admins add for students, for everyone or one category. Archived,
+/// never deleted. CHECKs (kind, lengths, the https prefix) are in the hand-written *_learning_resources_checks migration.
+model LearningResource {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  title       String
+  description String?
+  url         String
+  kind        String // course | video | document | link (CHECK)
+  category    Category? // NULL = everyone
+  position    Int       @default(0)
+  archivedAt  DateTime? @map("archived_at") @db.Timestamptz
+  createdById String    @map("created_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+  createdBy   User      @relation(fields: [createdById], references: [id])
+
+  @@index([createdById])
+  @@map("learning_resources")
 }
 
 // ───────────── Demo data (DECISIONS 2026-11-08) ─────────────

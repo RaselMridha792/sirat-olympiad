@@ -30,6 +30,7 @@ import { LeaderboardModule } from './modules/leaderboard/leaderboard.module';
 import { CertificatesModule } from './modules/certificates/certificates.module';
 import { CertificateTemplatesModule } from './modules/certificates/templates/certificate-templates.module';
 import { AnnouncementsModule } from './modules/announcements/announcements.module';
+import { ResourcesModule } from './modules/resources/resources.module';
 import { DemoModule } from './modules/demo/demo.module';
 
 @Module({
@@ -67,6 +68,7 @@ import { DemoModule } from './modules/demo/demo.module';
     CertificateTemplatesModule,
     AdmitCardModule,
     AnnouncementsModule,
+    ResourcesModule,
     DemoModule,
   ],
   // Global guards, run in this order on every route: rate limit, CSRF header on state-changing requests, then

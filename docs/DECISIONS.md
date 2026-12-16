@@ -2,6 +2,13 @@
 
 One short entry per non-obvious technical or product decision. Newest first. Format: date · decision · why · who.
 
+## 2026-12-16 — Learning resources (S16; Claude, handling the project for Rasel; Rasel's go of 16 Dec, "next phase")
+
+1. **What:** /dashboard/resources ("Learning Resources", শেখার উপকরণ) lists the links admins add on /admin/resources: a course, a video, a document or any link, for everyone or one category, in the admins' order. The old site's "My Courses" hard-coded one external course per category in the page; 04-FEATURES asks for "content from config, not hardcoded", so the links are rows (`learning_resources`) an admin manages without a deploy.
+2. **The announcements pattern, reused:** admin-only writes with the version the form showed (409 `stale`), archive instead of delete, an audit row in the same transaction, the students' pages cached 60 s behind a generation key. One pattern to review, not a new one.
+3. **Links are checked three times:** https only, no user name or password (they disguise the real host), a dotted host, no spaces, at most 2,000 characters: the API (`isAllowedResourceUrl`, 400 `url_not_allowed`), the database (`https://` prefix and no spaces) and the web's data layer, which refuses a page with any other link. Every link opens in a new tab with `rel="noopener noreferrer"`. The page renders title and description as plain text, never HTML.
+4. **Not built:** uploading files (a PDF stays a link to wherever it is hosted), per-student progress or "completed" marks, and a bn/en pair per resource (an admin writes the title in the language the students read, as with announcements). Each can come later if the client asks.
+
 ## 2026-12-16 — Error tracking without a Sentry SDK (RULEBOOK §12; Claude, handling the project for Rasel; Rasel's go of 16 Dec)
 
 1. **What:** with `SENTRY_DSN` set, every error-level log entry of the API and the worker is also posted to a Sentry-compatible server (the documented envelope endpoint: Sentry, or a self-hosted GlitchTip). Blank: off, nothing changes. A pino `logMethod` hook does it, so the exception filter's "unhandled error" and every worker's job errors are covered with no change to them.

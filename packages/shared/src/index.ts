@@ -86,3 +86,4 @@ export * from './traffic';
 export * from './demo';
 export * from './brand';
 export * from './certificate-templates';
+export * from './resources';
