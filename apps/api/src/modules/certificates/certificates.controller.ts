@@ -2,18 +2,21 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   HttpCode,
   Param,
   ParseUUIDPipe,
   Post,
   Query,
   Req,
+  StreamableFile,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import {
   CERTIFICATE_LIMITS,
   type AdminCertificateRow,
   type CertificateCheck,
+  type CertificatePdfStatus,
   type CertificateIssueResult,
   type MyCertificate,
   type Paginated,
@@ -21,7 +24,9 @@ import {
 import type { Request } from 'express';
 import type { AuthUser } from '../auth/access-token.service';
 import { CurrentUser, Public, Roles } from '../auth/auth.decorators';
+import { CertificatePdfService } from './certificate-pdf.service';
 import { type Actor, CertificatesService } from './certificates.service';
+import { CertificatePdfDto } from './dto/certificate-pdf.dto';
 import {
   AdminCertificateQueryDto,
   IssueCertificatesDto,
@@ -37,11 +42,42 @@ const CHECK_TIER = { default: { limit: CERTIFICATE_LIMITS.checksPerMinute, ttl: 
 @Controller('certificates')
 @Roles('student', 'ambassador')
 export class MyCertificatesController {
-  constructor(private readonly certificates: CertificatesService) {}
+  constructor(
+    private readonly certificates: CertificatesService,
+    private readonly pdf: CertificatePdfService,
+  ) {}
 
   @Get('mine')
   mine(@CurrentUser() user: AuthUser): Promise<MyCertificate[]> {
     return this.certificates.mine(user.id);
+  }
+
+  /** Asks for the PDF of the caller's own certificate (core C2): `ready` now, or `pending` while the worker renders. */
+  @Post(':id/pdf')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  requestPdf(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthUser,
+    @Body() body: CertificatePdfDto,
+  ): Promise<CertificatePdfStatus> {
+    return this.pdf.request(user.id, id, body.locale);
+  }
+
+  /** The PDF of the caller's own certificate: never cached, saved as `certificate-<serial>.pdf`. */
+  @Get(':id/pdf')
+  @Header('Cache-Control', 'no-store')
+  async downloadPdf(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthUser,
+    @Query() query: CertificatePdfDto,
+  ): Promise<StreamableFile> {
+    const { pdf, serial } = await this.pdf.file(user.id, id, query.locale);
+    return new StreamableFile(pdf, {
+      type: 'application/pdf',
+      disposition: `attachment; filename="certificate-${serial}.pdf"`,
+      length: pdf.length,
+    });
   }
 }
 

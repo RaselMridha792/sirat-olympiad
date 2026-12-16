@@ -1,4 +1,4 @@
-import { type CertificateType, SITE_NAME } from '@sirat/shared';
+import { CERT_TEMPLATE_LIMITS, type CertificateType, SITE_NAME } from '@sirat/shared';
 import type { PDFImage } from 'pdf-lib';
 import { MARK_IMAGE, readAsset } from '../pdf/pdf-assets';
 import { PDF_COLORS as COLOR } from '../pdf/pdf-colors';
@@ -10,9 +10,6 @@ import { CERTIFICATE_PDF_TEXTS, type CertificatePdfLocale } from './certificate-
 export const A4_LANDSCAPE = { width: 841.89, height: 595.28 } as const;
 
 const TIME_ZONE = 'Asia/Dhaka';
-
-/** C1's CERT_TEMPLATE_LIMITS.signatoriesMax (exam's #42); read from @sirat/shared once that is on main. */
-const SIGNATORIES_MAX = 3;
 
 export interface CertificatePdfSignatory {
   name: string;
@@ -182,7 +179,7 @@ export async function renderCertificatePdf(
   });
 
   // The signatories, centred between the two corner blocks.
-  const signatories = texts.signatories.slice(0, SIGNATORIES_MAX);
+  const signatories = texts.signatories.slice(0, CERT_TEMPLATE_LIMITS.signatoriesMax);
   if (signatories.length) {
     const from = 230;
     const to = qrX - 16;

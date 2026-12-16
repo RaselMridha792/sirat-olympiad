@@ -14,6 +14,7 @@ export interface OpsEnv {
   AMBASSADOR_QUEUE_NAME: string | undefined;
   CERTIFICATES_QUEUE_NAME: string | undefined;
   ADMIT_CARD_PDF_QUEUE_NAME: string | undefined;
+  CERTIFICATE_PDF_QUEUE_NAME: string | undefined;
 }
 
 export class OpsEnvError extends Error {}
@@ -54,5 +55,6 @@ export function opsEnv(env: NodeJS.ProcessEnv = process.env): OpsEnv {
     AMBASSADOR_QUEUE_NAME: queue('AMBASSADOR_QUEUE_NAME'),
     CERTIFICATES_QUEUE_NAME: queue('CERTIFICATES_QUEUE_NAME'),
     ADMIT_CARD_PDF_QUEUE_NAME: queue('ADMIT_CARD_PDF_QUEUE_NAME'),
+    CERTIFICATE_PDF_QUEUE_NAME: queue('CERTIFICATE_PDF_QUEUE_NAME'),
   };
 }

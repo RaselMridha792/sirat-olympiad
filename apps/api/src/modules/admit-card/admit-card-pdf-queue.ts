@@ -3,6 +3,12 @@ import type { ConfigService } from '@nestjs/config';
 import type { AdmitCard, AdmitCardPdfLocale } from '@sirat/shared';
 import type { JobsOptions } from 'bullmq';
 import type { EnvVars } from '../../config/env';
+import {
+  PDF_FILE_TTL_SECONDS,
+  PDF_JOB_OPTIONS,
+  PDF_PENDING_STATES,
+  pdfJobMinute,
+} from '../pdf/pdf-jobs';
 
 /** The admit card PDF on the queue Redis (core A2): the API asks, the worker renders into the cache Redis. */
 export const ADMIT_CARD_PDF_QUEUE = 'admit-card-pdf';
@@ -24,32 +30,14 @@ export interface AdmitCardPdfJobData {
   locale: AdmitCardPdfLocale;
 }
 
-/**
- * 3 tries, 2 s apart and doubling (the student is waiting on the page); a failed job is kept 7 days, so ops-check
- * sees it. A re-run is safe: it renders the current card again and overwrites the same key with the same bytes.
- */
-export const ADMIT_CARD_PDF_JOB_OPTIONS: JobsOptions = {
-  attempts: 3,
-  backoff: { type: 'exponential', delay: 2_000 },
-  removeOnComplete: true,
-  removeOnFail: { age: 7 * 86_400 },
-};
+/** The shared PDF job rules (pdf/pdf-jobs.ts): 3 tries with backoff, failures kept 7 days for ops-check. */
+export const ADMIT_CARD_PDF_JOB_OPTIONS: JobsOptions = PDF_JOB_OPTIONS;
 
-/**
- * How long a rendered file stays in the cache Redis: the page polls for at most ~45 s and downloads at once. Short,
- * because the file holds the full ID, and because the cache Redis (allkeys-lru) also holds the sessions and the login
- * limits: a burst of PDFs must never push those out (the lead, review of #45: 180 s, not 600).
- */
-export const ADMIT_CARD_PDF_TTL_SECONDS = 180;
+/** 180 s (pdf/pdf-jobs.ts): the file holds the full ID, and the cache Redis also holds the sessions. */
+export const ADMIT_CARD_PDF_TTL_SECONDS = PDF_FILE_TTL_SECONDS;
 
 /** A job in one of these states will still render: a later request waits for it instead of queueing another. */
-export const ADMIT_CARD_PDF_PENDING_STATES: ReadonlySet<string> = new Set([
-  'waiting',
-  'active',
-  'delayed',
-  'prioritized',
-  'waiting-children',
-]);
+export const ADMIT_CARD_PDF_PENDING_STATES = PDF_PENDING_STATES;
 
 /**
  * One cache-Redis hash per user and language, so a student holds at most one file per language: field `v` is the
@@ -78,4 +66,4 @@ export function admitCardPdfVersion(card: AdmitCard, locale: AdmitCardPdfLocale)
  * one.
  */
 export const admitCardPdfJobId = (data: AdmitCardPdfJobData, now: Date): string =>
-  `admit-card-pdf.${data.userId}.${data.locale}.${Math.floor(now.getTime() / 60_000)}`;
+  `admit-card-pdf.${data.userId}.${data.locale}.${pdfJobMinute(now)}`;

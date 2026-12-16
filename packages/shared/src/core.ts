@@ -760,8 +760,21 @@ export const CERTIFICATE_REFUSALS = [
   'queue_unavailable',
   /** Demo data: a demo round's certificates come with the demo data, never from an issue run. */
   'demo_round',
+  /** The PDF (core C2): a revoked certificate is never printed (409). */
+  'revoked',
+  /** The PDF: not made yet, expired, or made from details that have changed since (404; ask again). */
+  'pdf_not_ready',
+  /** The PDF: the queue or the cache Redis is down (503). */
+  'pdf_unavailable',
 ] as const;
 export type CertificateRefusal = (typeof CERTIFICATE_REFUSALS)[number];
+
+/**
+ * POST /certificates/:id/pdf {locale} (core C2): the worker renders the caller's own certificate (the pinned template
+ * version, or the built-in default) and keeps it 3 minutes. `ready`: GET /certificates/:id/pdf?locale= returns it
+ * now; `pending`: ask GET again shortly. The same languages and answers as the admit card PDF.
+ */
+export type CertificatePdfStatus = AdmitCardPdfStatus;
 
 /** POST /admin/certificates/issue: queues one job; `emails` and `reason` for winners only. */
 export interface CertificateIssueRequest {

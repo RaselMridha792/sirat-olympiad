@@ -86,7 +86,8 @@ export interface QueueFacts {
     | 'housekeeping'
     | 'ambassador'
     | 'certificates'
-    | 'admit-card-pdf';
+    | 'admit-card-pdf'
+    | 'certificate-pdf';
   workers: number;
   waiting: number;
   oldestWaitingSeconds: number | null;
