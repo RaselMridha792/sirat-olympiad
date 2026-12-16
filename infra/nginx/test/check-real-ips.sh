@@ -79,6 +79,11 @@ for _ in $(seq 1 30); do
   dk exec "$run-nginx" wget -qO- http://127.0.0.1:8081/healthz >/dev/null 2>&1 && break
   sleep 1
 done
+# The stub upstream too: nginx can be up before it, and the first check then gets a 502 (seen on CI, 2026-12-16).
+for _ in $(seq 1 30); do
+  dk exec "$run-stub" wget -qO- http://127.0.0.1:4000/ >/dev/null 2>&1 && break
+  sleep 1
+done
 
 # req <peer> <CF-Connecting-IP or -> <path> [post]: "<status> <body>" of one request to nginx from that peer.
 req() {
