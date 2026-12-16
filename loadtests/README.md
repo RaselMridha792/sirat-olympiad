@@ -8,7 +8,7 @@ including a first-hour surge). Pass: p95 < 500 ms, errors < 0.5%, no growing que
 
 Students register and pay as the browser would:
 - the register page;
-- `start` (the argon2 hash and the PayStation initiate run inside the request);
+- `start` (the PayStation initiate runs inside the request; the form has no password since P2, #48);
 - the checkout;
 - the callback, twice;
 - the result page, polling until "completed".
@@ -79,11 +79,11 @@ SMOKE=1 NO_BUILD=1 LOAD_TAG=latest USERS=20 DURATION=1 RAMP=5 CHECKPOINT_MIN=21 
 
 ## `login-surge.js` (RULEBOOK §13 scenario 2)
 
-Students log in as the web does: `POST /api/auth/login` (the argon2 verify runs inside it), then `GET /api/auth/me` with the new session.
+Students log in as the web does: `POST /api/auth/login` with their email and participant ID (a constant-time ID check, no argon2 since #39), then `GET /api/auth/me` with the new session.
 
 - **The load:** a constant arrival rate, `RATE` logins per second for `HOLD`, over the load students in turn.
 - **Thresholds:** login and me p95 < 500 ms (not with `SMOKE=1`), errors < 0.5 %, checks, and no dropped iteration. A VU shortage would hide the load instead of measuring it.
-- **What it measures:** argon2's cost on the cores it runs on, so the number that counts comes from the VPS. Run it at several rates to find the knee.
+- **What it measures:** the login path on the cores it runs on (the account read, the login limits, the session and audit writes), so the number that counts comes from the VPS. Run it at several rates to find the knee.
 
 ```bash
 bash loadtests/exam-local.sh login                                    # this PC: 10, 20, 40, 60 logins/s, 60 s each
