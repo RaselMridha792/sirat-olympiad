@@ -52,6 +52,9 @@ export const LAUNCH = {
   '/dashboard/round': 'live',
   '/dashboard/certificates': 'live',
   '/admin/certificates': 'live',
+  '/admin/certificates/templates': 'live',
+  '/admin/certificates/templates/new': 'live',
+  '/admin/certificates/templates/[id]': 'live',
   '/admin/users': 'live',
 } as const satisfies LaunchTable;
 

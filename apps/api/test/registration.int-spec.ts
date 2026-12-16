@@ -7,7 +7,12 @@ import { randomUUID } from 'node:crypto';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import { PaymentStatus, type PrismaClient } from '@prisma/client';
-import { DEMO_EMAIL_DOMAIN, EDUCATION_TYPES, REGISTRATION_MESSAGES } from '@sirat/shared';
+import {
+  DEMO_EMAIL_DOMAIN,
+  EDUCATION_TYPES,
+  maskParticipantId,
+  REGISTRATION_MESSAGES,
+} from '@sirat/shared';
 import Redis from 'ioredis';
 import { seedConfig } from '../prisma/seed';
 import { RedisThrottlerStorage } from '../src/common/throttler/redis-throttler.storage';
@@ -29,7 +34,6 @@ let prisma: PrismaClient;
 let fake: FakePaystation;
 let redis: Redis;
 let gradeLevelId: string;
-const PASSWORD = 'Blue-river-moon-42';
 
 const run = randomUUID().slice(0, 4);
 let nextIp = 0;
@@ -94,7 +98,6 @@ const form = (over: Form = {}): Form => ({
   name: 'TEST Student',
   phone: testPhone(),
   email: email(),
-  password: PASSWORD,
   district: 'Dhaka',
   institution: 'Sirat Test School',
   educationType: EDUCATION_TYPES[0],
@@ -162,8 +165,8 @@ describe('POST /registrations/start', () => {
       email: 'mixed.case@test.invalid',
       phone: '01900000001',
     });
-    expect(JSON.stringify(attempt)).not.toContain(PASSWORD);
-    expect((attempt.payload as Record<string, string>).passwordHash).toMatch(/^\$argon2id\$/);
+    // No password at registration (P2): the stored form has no hash at all.
+    expect(attempt.payload).not.toHaveProperty('passwordHash');
     expect(attempt.payments).toHaveLength(1);
     expect(attempt.payments[0]).toMatchObject({
       status: 'pending',
@@ -652,7 +655,7 @@ describe('logged-in student: registration and own payments', () => {
     const reg = await json(await call('GET', '/registrations/me', { cookie }));
     expect(reg).toMatchObject({
       registered: true,
-      participantId: myRegistration.participantId,
+      participantIdMasked: maskParticipantId(myRegistration.participantId),
       payment: {
         status: 'paid',
         amountMinor: 40000,

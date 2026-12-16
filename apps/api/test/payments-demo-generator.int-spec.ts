@@ -71,7 +71,7 @@ async function demoBatch() {
       phone: u.phone,
       name: u.name,
       role: u.role,
-      passwordHash: 'not-a-real-hash',
+      passwordHash: null,
       demoBatchId: batch.id,
     })),
   });

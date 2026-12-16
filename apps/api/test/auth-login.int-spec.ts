@@ -315,8 +315,8 @@ describe('POST /api/auth/login with a participant ID (students and ambassadors)'
   });
 
   it('answers a student password login like any wrong password, after the same argon2 work', async () => {
-    // A student who registered before the form stopped asking still has a hash: it no longer logs in.
-    const user = await student({ passwordHash: await passwords.hash(PASSWORD) });
+    // The migration clears old student hashes; the password path stays a uniform miss.
+    const user = await student();
     const dummy = jest.spyOn(passwords, 'verifyDummy');
     const res = await login(user.email, PASSWORD, newIp());
     expect(res.status).toBe(401);

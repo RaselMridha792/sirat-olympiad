@@ -21,6 +21,7 @@ import {
   BD_DISTRICTS,
   EDUCATION_TYPES,
   listPrice,
+  maskParticipantId,
   PARTICIPANT_ID_SHOWN_HOURS,
   REGISTRATION_MESSAGES,
   type CheckoutGateway,
@@ -36,7 +37,6 @@ import { withTimeout } from '../../../common/with-timeout';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { REDIS_CACHE } from '../../../redis/redis.module';
 import { SecurityAlerts } from '../../audit/security-alerts.service';
-import { PasswordService } from '../../auth/password.service';
 import {
   PAYMENT_GATEWAY,
   type PaymentGateway,
@@ -138,7 +138,6 @@ export class RegistrationService {
     @Inject(PAYMENT_CONFIG) private readonly config: PaymentConfig,
     @Inject(PAYMENT_GATEWAY) private readonly gateway: PaymentGateway | null,
     @Inject(REDIS_CACHE) private readonly redis: Redis,
-    private readonly passwords: PasswordService,
     private readonly alerts: SecurityAlerts,
     private readonly guards: RegistrationGuards,
     private readonly verifies: VerifyRequests,
@@ -226,10 +225,8 @@ export class RegistrationService {
       throw error(BadRequestException, 'GRADE_LEVEL_UNKNOWN', 'Choose your class from the list');
     const promo = dto.promoCode ? await this.promo(dto.promoCode, now) : NO_PROMO;
 
-    const passwordHash = await this.passwords.hash(dto.password);
     const token = newResumeToken();
     const { attempt, payment } = await this.createAttempt(dto, {
-      passwordHash,
       referredById: promo.referredById,
       discountCodeId: promo.discountCodeId,
       token,
@@ -430,7 +427,8 @@ export class RegistrationService {
     return {
       registered: true as const,
       registeredAt: registration.createdAt.toISOString(),
-      participantId: registration.participantId,
+      // Masked here (the lead's rule, exam's review of core #43): /me never carries the full ID (a login).
+      participantIdMasked: maskParticipantId(registration.participantId),
       category: registration.user.category,
       gradeLevel: registration.user.gradeLevel?.label ?? null,
       payment: {
@@ -690,7 +688,6 @@ export class RegistrationService {
   private async createAttempt(
     dto: StartRegistrationDto,
     ctx: {
-      passwordHash: string;
       referredById: string | null;
       discountCodeId: string | null;
       token: string;
@@ -737,7 +734,6 @@ export class RegistrationService {
                 educationType: dto.educationType,
                 gradeLevelId: dto.gradeLevelId,
                 promoCode: dto.promoCode ?? null,
-                passwordHash: ctx.passwordHash,
               },
               startRequestId: dto.startRequestId,
               resumeTokenHash: hashResumeToken(ctx.token),

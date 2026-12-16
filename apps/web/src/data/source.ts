@@ -4,6 +4,9 @@ import type {
   AdminDiscountCodeUses,
   AdminCertificateQuery,
   AdminCertificateRow,
+  AdminCertificateTemplate,
+  AdminCertificateTemplateQuery,
+  AdminCertificateTemplateRow,
   MyCertificate,
   AdminRound,
   AdminRoundJury,
@@ -161,6 +164,12 @@ export interface DataSource {
     listJuryEntries(query: JuryEntryQuery): Promise<Paginated<JuryEntryRow>>;
     /** GET /admin/certificates?q=&type=&round=&page= (admin only; with the student's contact) */
     listCertificates(query: AdminCertificateQuery): Promise<Paginated<AdminCertificateRow>>;
+    /** GET /admin/certificate-templates?type=&page= (admin only; exam C1: one row per template) */
+    listCertificateTemplates(
+      query: AdminCertificateTemplateQuery & PageQuery,
+    ): Promise<Paginated<AdminCertificateTemplateRow>>;
+    /** GET /admin/certificate-templates/:id (one version; null = not found) */
+    getCertificateTemplate(id: string): Promise<AdminCertificateTemplate | null>;
     /** GET /admin/announcements?page=&status= (every status, with audience and author) */
     listAnnouncements(query: AdminAnnouncementQuery): Promise<Paginated<AdminAnnouncement>>;
     /** GET /admin/payments?invoice=&trx=&phone=&email=&status=&review=1&page= (admin only) */

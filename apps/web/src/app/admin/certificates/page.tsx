@@ -1,9 +1,10 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
-import { BadgeCheck, Search } from 'lucide-react';
+import { BadgeCheck, FileBadge, Search } from 'lucide-react';
 import { CERTIFICATE_TYPES } from '@sirat/shared';
 import {
   Badge,
+  buttonClasses,
   Card,
   DataTable,
   EmptyState,
@@ -12,12 +13,14 @@ import {
   SearchBox,
 } from '@sirat/ui';
 import { IssueForm } from '@/components/certificates/IssueForm';
+import { IssueOneForm } from '@/components/certificates/templates/IssueOneForm';
 import { RevokeButton } from '@/components/certificates/RevokeButton';
 import { DemoBadge } from '@/components/admin/demo/DemoBadge';
 import { getData } from '@/data';
 import { hrefWith, parseEnum, parsePageQuery, totalPages, type SearchParams } from '@/data/query';
 import { common } from '@/i18n/common';
 import { formatDate, formatNumber } from '@/i18n/format';
+import { certificateTemplatesMessages } from '@/i18n/messages/certificate-templates';
 import { certificatesMessages } from '@/i18n/messages/certificates';
 import { getMessages } from '@/i18n/server';
 import { requireAccess } from '@/lib/session';
@@ -41,9 +44,10 @@ export default async function AdminCertificatesPage({
 }) {
   await requireAccess(PATH);
   const params = await searchParams;
-  const [{ locale, m }, { m: c }, data] = await Promise.all([
+  const [{ locale, m }, { m: c }, { m: tm }, data] = await Promise.all([
     getMessages(certificatesMessages),
     getMessages(common),
+    getMessages(certificateTemplatesMessages),
     getData(params),
   ]);
   const query = parsePageQuery(params, PAGE_SIZE);
@@ -62,19 +66,35 @@ export default async function AdminCertificatesPage({
         title={m.admin.title}
         subtitle={m.admin.subtitle(n(list.total))}
         actions={
-          <SearchBox
-            id="certificate-search"
-            action={PATH}
-            defaultValue={query.q}
-            label={m.admin.search.label}
-            placeholder={m.admin.search.placeholder}
-            submitLabel={c.search.submit}
-            icon={<Search aria-hidden="true" size={16} />}
-          />
+          <div className="flex flex-wrap items-end gap-3">
+            <SearchBox
+              id="certificate-search"
+              action={PATH}
+              defaultValue={query.q}
+              label={m.admin.search.label}
+              placeholder={m.admin.search.placeholder}
+              submitLabel={c.search.submit}
+              icon={<Search aria-hidden="true" size={16} />}
+            />
+            {/* Exam C1: the templates printed on each type, and one certificate issued by hand. */}
+            <Link href={`${PATH}/templates`} className={buttonClasses({ variant: 'outline' })}>
+              <span className="inline-flex items-center gap-2">
+                <FileBadge size={16} aria-hidden="true" />
+                {tm.list.open}
+              </span>
+            </Link>
+          </div>
         }
       />
       <Card className="mb-6">
         <IssueForm locale={locale} rounds={rounds.map((r) => ({ id: r.id, name: r.name }))} />
+      </Card>
+      <Card className="mb-6">
+        <IssueOneForm
+          locale={locale}
+          rounds={rounds.map((r) => ({ id: r.id, name: r.name }))}
+          typeLabels={m.types}
+        />
       </Card>
       {list.items.length === 0 ? (
         <EmptyState
