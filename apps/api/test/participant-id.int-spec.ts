@@ -250,8 +250,17 @@ describe('the backfill', () => {
       // is the newest schema (later migrations add columns), and this database stops before this migration.
       const old: Prisma.RegistrationCreateManyInput[] = [];
       for (let i = 0; i < 5; i++) {
-        // A placeholder hash: before A2's participant-ID login, password_hash is still NOT NULL.
-        const user = await makeUser(db, { role: 'student', passwordHash: 'not-a-real-hash' });
+        // A placeholder hash: before A2's participant-ID login, password_hash is still NOT NULL. Only the id comes back:
+        // `users` has later columns too (the campaign, M11), and a full create would ask this database for them.
+        const user = await db.user.create({
+          data: {
+            email: `b${i}-u-${randomUUID().slice(0, 8)}@test.invalid`,
+            passwordHash: 'not-a-real-hash',
+            name: 'Backfill Student',
+            role: 'student',
+          },
+          select: { id: true },
+        });
         const attemptId = randomUUID();
         const paymentId = randomUUID();
         await db.$executeRaw`

@@ -16,7 +16,7 @@ import { ConfigService } from '@nestjs/config';
 import { Throttle } from '@nestjs/throttler';
 import { Type } from 'class-transformer';
 import { IsInt, IsOptional, Max, Min } from 'class-validator';
-import type { PaymentReceiptStatus } from '@sirat/shared';
+import { decodeUtmCookie, UTM_COOKIE, type PaymentReceiptStatus } from '@sirat/shared';
 import type { Request, Response } from 'express';
 import type { EnvVars } from '../../../config/env';
 import type { AuthUser } from '../../auth/access-token.service';
@@ -78,7 +78,10 @@ export class RegistrationController {
     return this.registrations.info();
   }
 
-  /** 201 with the PayStation checkout URL; sets `sirat_reg`. Never accepts an amount, a fee or a role. */
+  /**
+   * 201 with the PayStation checkout URL; sets `sirat_reg`. Never accepts an amount, a fee or a role. The campaign comes
+   * from the `sirat_utm` cookie the web's proxy set (M11), never from the body; a malformed cookie counts as none.
+   */
   @Public()
   @Throttle(START_TIER)
   @Post('start')
@@ -88,7 +91,11 @@ export class RegistrationController {
     @Res({ passthrough: true }) res: Response,
   ) {
     try {
-      const { token, ...started } = await this.registrations.start(body, readResumeToken(req));
+      const { token, ...started } = await this.registrations.start(
+        body,
+        readResumeToken(req),
+        decodeUtmCookie(req.cookies?.[UTM_COOKIE]),
+      );
       if (token) setResumeCookie(res, token, this.secure);
       return started;
     } catch (e) {

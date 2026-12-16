@@ -40,6 +40,7 @@ export const unavailableSource: DataSource = {
   leaderboard: { get: fail },
   admin: {
     getStats: fail,
+    getTrafficSources: fail,
     listUsers: fail,
     getUser: fail,
     getLeaderboard: fail,

@@ -497,6 +497,18 @@ A template is plain text in English and Bangla, never HTML. The only placeholder
 
 All counts come from one `REPEATABLE READ` snapshot, so the totals agree with the breakdowns. The answer is cached in the cache Redis for 60 s (`asOf` is when it was computed); a single-flight lock makes a burst of admins compute once (the others wait up to 5 s for that result). If Redis does not answer, every call reads Postgres. No new index on the other teams' tables: the 45-day `GROUP BY` on `registrations` runs at most once a minute.
 
+## Traffic sources (M11; DECISIONS 2026-12-16 "Traffic sources and campaign links")
+
+Which campaign links bring registrations. **Counts only**: no name, email, phone or id, and no per-person list (the old page listed each user with a source; that is gone). Shapes `Utm`, `TrafficSourcesQuery`, `TrafficSourcesReport`, `TrafficSourceRow`, `TrafficCampaignRow`, `TRAFFIC_REFUSALS`, `normalizeUtmValue`, `campaignLink` (`traffic.ts`).
+
+**How a campaign is recorded.** A visit to any public page whose URL carries `utm_source` (the web proxy's matcher; `/api`, `/_next` and the files are left out) sets the cookie `sirat_utm` = `source|medium|campaign`: HttpOnly, `SameSite=Lax`, `Secure` in production, path `/`, 30 days. Each value is normalised (`normalizeUtmValue`: trimmed, lower case, spaces and `+` become `-`, anything outside `a-z 0-9 . _ -` dropped, at most 50); no usable source means no cookie, and the last campaign link wins. `POST /registration/start` reads the cookie (never a body field: an unknown field is 400) and keeps it on the pending registration; a malformed cookie is ignored. When the payment settles, the new account copies it. Nothing else reads it.
+
+| Method + path | Request | Answers |
+|---|---|---|
+| `GET /admin/traffic-sources` (admin, manager; re-read: a demoted or blocked user gets 403) | `from`, `to` (`YYYY-MM-DD`, Asia/Dhaka days, both optional; none = the last 30 days to today; at most 366 days) | `TrafficSourcesReport`: `from`, `to`, `started` (registration attempts begun in the range: `pending_registrations.created_at`), `registered` (registrations completed in the range: `registrations.created_at`, the account's campaign), `sources` (per source, `null` = no campaign link), `campaigns` (per source + medium + campaign, a source only, the first 50). Both lists: the most registrations first, then the most started. 400 `bad_range` (not a real date, `from` after `to`), `range_too_long` |
+
+Both counts come from one `REPEATABLE READ` snapshot and each range is cached 60 s in the cache Redis (no generation key: a new registration shows within a minute). If Redis does not answer, every call reads Postgres. "Started" and "registered" count different rows on different days, so a conversion rate is a rough guide, not a funnel per person. Demo data (DECISIONS 2026-11-08) has no campaign, so it shows under "no campaign link" while it is loaded. The database refuses a stored value outside the normalised pattern, and a medium or campaign without a source (`*_traffic_sources_checks`); `pending_registrations(created_at)` and `registrations(created_at)` are indexed for the range scans.
+
 ## Audit log (core; lead 2026-11-01, M13)
 
 Admins only (re-read: a demoted or blocked admin gets 403; manager, jury, students and ambassadors get 403). Read only: `audit_logs` is append-only. Shapes `AdminAuditRow`, `AdminAuditPage`, `AdminAuditDetail`, `ADMIN_AUDIT_EXPORT`, `AUDIT_ACTION_PATTERN` (`core.ts`).

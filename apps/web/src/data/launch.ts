@@ -45,6 +45,7 @@ export const LAUNCH = {
   '/admin/discount-codes': 'live',
   '/admin/payments': 'live',
   '/admin/security': 'live',
+  '/admin/traffic-sources': 'live',
   '/admin/settings': 'live',
   '/admin/tasks': 'live',
   '/admin/teams': 'live',

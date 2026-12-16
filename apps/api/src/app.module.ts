@@ -23,6 +23,7 @@ import { AttemptsModule } from './modules/attempts/attempts.module';
 import { PaymentsModule } from './modules/payments/payments.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { AdminModule } from './modules/admin/admin.module';
+import { TrafficModule } from './modules/traffic/traffic.module';
 import { AmbassadorsModule } from './modules/ambassadors/ambassadors.module';
 import { RoundsModule } from './modules/rounds/rounds.module';
 import { LeaderboardModule } from './modules/leaderboard/leaderboard.module';
@@ -59,6 +60,7 @@ import { DemoModule } from './modules/demo/demo.module';
     PaymentsModule,
     NotificationsModule,
     AdminModule,
+    TrafficModule,
     AmbassadorsModule,
     RoundsModule,
     LeaderboardModule,

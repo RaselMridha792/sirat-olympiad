@@ -192,6 +192,9 @@ export class PaymentSettlement {
         role: 'student', // never from the form (RULEBOOK §5)
         signupSource: 'registration',
         referredById: attempt.referredById,
+        utmSource: attempt.utmSource,
+        utmMedium: attempt.utmMedium,
+        utmCampaign: attempt.utmCampaign,
       },
       select: { id: true, email: true, name: true },
     });

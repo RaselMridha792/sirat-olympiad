@@ -115,6 +115,10 @@ model User {
   emailVerifiedAt DateTime? @map("email_verified_at") @db.Timestamptz
   signupSource    String?   @map("signup_source")
   referredById    String?   @map("referred_by_id") @db.Uuid // ambassador user who referred
+  /// The campaign the account came from (M11): copied from its registration attempt at settlement. NULL = none.
+  utmSource       String?   @map("utm_source")
+  utmMedium       String?   @map("utm_medium")
+  utmCampaign     String?   @map("utm_campaign")
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
   updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
 
@@ -315,6 +319,10 @@ model PendingRegistration {
   startRequestId  String                    @unique @map("start_request_id") @db.Uuid // double-click idempotency
   resumeTokenHash String                    @unique @map("resume_token_hash") // SHA-256 of the sirat_reg cookie
   referredById    String?                   @map("referred_by_id") @db.Uuid
+  /// The campaign of the visit that started it (M11; the sirat_utm cookie, normalised): copied to the account.
+  utmSource       String?                   @map("utm_source")
+  utmMedium       String?                   @map("utm_medium")
+  utmCampaign     String?                   @map("utm_campaign")
   userId          String?                   @unique @map("user_id") @db.Uuid
   completedAt     DateTime?                 @map("completed_at") @db.Timestamptz
   createdAt       DateTime                  @default(now()) @map("created_at") @db.Timestamptz
@@ -337,6 +345,7 @@ model PendingRegistration {
   @@index([phone])
   @@index([referredById])
   @@index([status, updatedAt])
+  @@index([createdAt]) // traffic sources report (M11)
   @@map("pending_registrations")
 }
 
@@ -356,6 +365,7 @@ model Registration {
   bookOrder     BookOrder?
 
   @@unique([id, userId]) // for book_orders' composite foreign key: an order only for the student's own registration
+  @@index([createdAt]) // traffic sources report (M11)
   @@map("registrations")
 }
 

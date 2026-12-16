@@ -82,6 +82,7 @@ export * from './discount';
 export * from './book';
 export * from './exam';
 export * from './core';
+export * from './traffic';
 export * from './demo';
 export * from './brand';
 export * from './certificate-templates';

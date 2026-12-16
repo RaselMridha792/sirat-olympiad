@@ -111,7 +111,7 @@ Local setup, fixtures and ports: `docs/RUNBOOK.md` section 0. The repo is public
     - the participant-ID login (plan #28, spray alert #30, login #39);
     - C1 certificate templates, API (#42);
     - demo follow-ups (#36, #38, #44).
-- **Merged 6–16 Dec (public PR numbers #45–#60):**
+- **Merged 6–16 Dec (public PR numbers #45–#62):**
   - 6–7 Dec: the CLAUDE.md state (#46); demo logins with the participant ID (#47); registration without a password, P2 (#48); migration file permissions (#50); L8, the runtime role `sirat_app` (A2's #3).
   - 16 Dec:
     - the shared PDF renderer and the admit card PDF (#45); the certificate PDF, C2 (#55); the payment history page and receipt PDF, S13 (#57);
@@ -119,7 +119,7 @@ Local setup, fixtures and ports: `docs/RUNBOOK.md` section 0. The repo is public
     - staff accounts with `create-admin --role admin|manager|jury`, and admins block or unblock accounts (#52);
     - the public and legal texts say: no password, email + participant ID (#53); the registration dates on /admin/settings (#54);
     - the CI real-IP test flake (#56); error tracking to a Sentry-compatible server, off until `SENTRY_DSN` is set (#58);
-    - the CLAUDE.md state and the k6 registration surge after P2 (#59); learning resources, S16: /dashboard/resources and /admin/resources (#60).
+    - the CLAUDE.md state and the k6 registration surge after P2 (#59); learning resources, S16: /dashboard/resources and /admin/resources (#60); Next 16.4.5, seven moderate advisories (#61); traffic sources and campaign links, M11: the `sirat_utm` cookie and /admin/traffic-sources (#62).
 - **Login:**
   - Students and ambassadors log in with email + participant ID, the ID on the admit card, and have no password (owner, 2026-11-10; DECISIONS 2026-11-11).
   - Staff (admin, manager, jury) log in with a password, plus 2FA for admin and manager.
@@ -132,7 +132,7 @@ Local setup, fixtures and ports: `docs/RUNBOOK.md` section 0. The repo is public
 - Not built or not merged yet:
   - L14 part 2 (k6 on the VPS: exam's login surge, then the numbers to A2; since #39 the student login has no argon2);
   - error tracking: the tracker that receives the events (a self-hosted GlitchTip, LAUNCH-PLAN's default, or Sentry's service) and the web side (Next server and browser);
-  - P2 features: traffic sources / UTM (M11), reset participant (M12; it needs Rasel's call first: the RULEBOOK says an attempt's timer can never be reset, and `attempts_guard` refuses DELETE);
+  - P2 features: reset participant (M12; it needs Rasel's call first: the RULEBOOK says an attempt's timer can never be reset, and `attempts_guard` refuses DELETE);
   - the legal texts: the client's review of #2's drafts;
   - the public site (Phase D): the pages exist with placeholder texts and wait for the client's design, with the real sitemap and robots;
   - owner decisions pending: the two age groups instead of the three categories, the brand name, and jury 2FA.

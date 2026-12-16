@@ -50,6 +50,8 @@ import type {
   AdminSetting,
   AdminDemoStatus,
   AdminStats,
+  TrafficSourcesQuery,
+  TrafficSourcesReport,
   AdminUserDetail,
   AdminUserQuery,
   AdminUserRow,
@@ -130,6 +132,8 @@ export interface DataSource {
   admin: {
     /** GET /admin/stats (cached aggregate) */
     getStats(): Promise<AdminStats>;
+    /** GET /admin/traffic-sources?from=&to= (admin, manager; M11: registrations per campaign, cached 60 s) */
+    getTrafficSources(query: TrafficSourcesQuery): Promise<TrafficSourcesReport>;
     /** GET /admin/users?page=&q=&role=&blocked= */
     listUsers(query: AdminUserQuery): Promise<Paginated<AdminUserRow>>;
     /** GET /admin/users/:id (null = not found) */

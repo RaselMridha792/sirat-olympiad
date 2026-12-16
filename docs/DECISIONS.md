@@ -2,6 +2,14 @@
 
 One short entry per non-obvious technical or product decision. Newest first. Format: date · decision · why · who.
 
+## 2026-12-16 — Traffic sources and campaign links (M11; Claude, handling the project for Rasel; Rasel's go of 16 Dec, "next phase")
+
+1. **Last campaign link, kept 30 days, in a first-party cookie:** a visit with `?utm_source=` sets `sirat_utm` (HttpOnly, Lax, Secure in production); registering copies it onto the pending registration and then the account. Last touch, not first: the link someone clicked before paying is the one that worked. 30 days covers "saw the post, paid on payday". No analytics script, no third party, no fingerprint, no IP: the cookie holds only the three campaign words, which are not personal data.
+2. **The web proxy sets it, the API only reads it:** the proxy runs only on URLs that carry `utm_source` (and on the dashboards, as before), so every other page is untouched. `POST /registration/start` never takes the campaign from the body, so a script cannot write arbitrary values into accounts; the values are normalised to `[a-z0-9._-]`, at most 50, by the same shared function on both sides, and a DB CHECK holds that shape.
+3. **Counts only:** `/admin/traffic-sources` (admin and manager) shows attempts started and registrations completed per source and per campaign over Dhaka days. The old page's list of named users per source is not rebuilt: a marketing report does not need who, and managers can see this page. Demo data has no campaign, so it is counted as "no campaign link" while loaded.
+4. **The link builder** on the same page makes the link on the site's own address with the same normalisation, so what the admin types is exactly what the report shows.
+5. **Still open (owner, C3):** the privacy text should name the `sirat_utm` cookie (what it holds, 30 days) when the legal pages are written.
+
 ## 2026-12-16 — Learning resources (S16; Claude, handling the project for Rasel; Rasel's go of 16 Dec, "next phase")
 
 1. **What:** /dashboard/resources ("Learning Resources", শেখার উপকরণ) lists the links admins add on /admin/resources: a course, a video, a document or any link, for everyone or one category, in the admins' order. The old site's "My Courses" hard-coded one external course per category in the page; 04-FEATURES asks for "content from config, not hardcoded", so the links are rows (`learning_resources`) an admin manages without a deploy.
