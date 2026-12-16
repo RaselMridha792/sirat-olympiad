@@ -293,6 +293,20 @@ Plain text (line breaks kept, never rendered as HTML), for everyone (`category` 
 
 The database refuses out-of-range text and an archive time before creation (`*_core_announcements_checks`).
 
+## Learning resources (S16; DECISIONS 2026-12-16 "Learning resources")
+
+Links admins add for students ("My Courses"): a course, a video, a document or any link, for everyone (`category` null) or one category, in the admins' order (`position`, then the oldest first), archived instead of deleted. The content is data in `learning_resources`, never in the code. Shapes `LearningResource`, `AdminLearningResource`, `ResourceInput`, `ResourcePatch`, `RESOURCE_KINDS`, `RESOURCE_LIMITS`, `RESOURCE_REFUSALS`, `isAllowedResourceUrl` (`resources.ts`). Every admin call re-reads the admin (a demoted or blocked one gets 403); every write runs in one transaction with its audit row (`resource.created|updated|archived|restored`, entity `learning_resource`: title, kind, category, the link when it is set or changed, changed field names).
+
+| Method + path | Request | Answers |
+|---|---|---|
+| `GET /resources` (student, ambassador) | `page`, `pageSize` (≤ 50, default 20) | `Paginated<LearningResource>` (`id`, `title`, `description`, `url`, `kind`): not archived, for everyone or the student's category, in position order. Cached per category and page in the cache Redis for 60 s; every admin write bumps a generation key, so a change shows at once. 403 `account_blocked` |
+| `GET /admin/resources` | `page`, `pageSize` (≤ 50, default 20), `status` (`live`, `archived`) | `Paginated<AdminLearningResource>`: live first, then position order; with `category`, `position`, the derived `status`, `archivedAt`, author name, `updatedAt` |
+| `POST /admin/resources` | `{ title (3–150, one line), description? (≤ 1,000, line breaks kept; empty = none), url (https, ≤ 2,000), kind (course, video, document, link), category (null = everyone; required), position? (0–9999, default 0) }` | 201 `AdminLearningResource`. 400 `url_not_allowed` (not https, a user name or password in it, no dotted host, spaces), validation; unknown fields → 400 |
+| `PATCH /admin/resources/:id` | `expectedUpdatedAt` + any create field (`description` and `category` may be null) | 200. 409 `stale`, `archived`; 400 `nothing_to_update`, `url_not_allowed`; 404 |
+| `POST /admin/resources/:id/archive`, `/restore` | `{ expectedUpdatedAt }` | 200. 409 `stale`, `archived`, `not_archived`; 404. Nothing is ever deleted |
+
+The database refuses a kind outside the list, out-of-range text or position, a link that does not start with `https://` or holds a space, and an archive time before creation (`*_learning_resources_checks`). The web refuses a non-https link from the API too (`data/http/resources.ts`) and opens every link in a new tab with `rel="noopener noreferrer"`.
+
 ## Ambassadors (core C5a; plan: `docs/plans/CORE-PLAN.md` §6, owner Q2 default)
 
 **Attribution only:** a promo code tells which ambassador brought a student; it never changes the fee or any payment amount (a discount would be an owner decision). Payments' registration accepts a code exactly while the ambassador's `approved_at` is set (case-insensitive) and stores the referrer. Revoking clears `approved_at` and keeps the row, so a code is never given to anyone else. Referral counts and points are derived from rows (`users.referred_by_id`, `point_ledger`), never stored. Shapes `AdminAmbassadorRow`, `AmbassadorOverview` (`dashboard.ts`), `AmbassadorState`, `AMBASSADOR_REFUSALS` (`core.ts`).

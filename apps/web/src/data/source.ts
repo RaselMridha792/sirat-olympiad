@@ -27,6 +27,9 @@ import type {
   AdminAuditQuery,
   AdminAnnouncement,
   AdminAnnouncementQuery,
+  AdminLearningResource,
+  AdminResourceQuery,
+  LearningResource,
   AdminAmbassadorRow,
   AdminBookInfo,
   AdminBookOrderQuery,
@@ -96,6 +99,8 @@ export interface DataSource {
     getReview(attemptId: string): Promise<ReviewView | null>;
     /** GET /announcements */
     listAnnouncements(query: PageQuery): Promise<Paginated<AnnouncementItem>>;
+    /** GET /resources: live learning resources for everyone or the student's category, in the admins' order */
+    listResources(query: PageQuery): Promise<Paginated<LearningResource>>;
     /** GET /ambassador/me (role ambassador) */
     getAmbassador(): Promise<AmbassadorOverview>;
     /** GET /admit-card: the caller's own admit card; null without a paid registration. */
@@ -175,6 +180,8 @@ export interface DataSource {
     getCertificateTemplate(id: string): Promise<AdminCertificateTemplate | null>;
     /** GET /admin/announcements?page=&status= (every status, with audience and author) */
     listAnnouncements(query: AdminAnnouncementQuery): Promise<Paginated<AdminAnnouncement>>;
+    /** GET /admin/resources?page=&status= (admin only; live first, with audience, position and author) */
+    listResources(query: AdminResourceQuery): Promise<Paginated<AdminLearningResource>>;
     /** GET /admin/payments?invoice=&trx=&phone=&email=&status=&review=1&page= (admin only) */
     listPayments(query: AdminPaymentQuery): Promise<Paginated<AdminPaymentRow>>;
     /** GET /admin/payments/:id, with its events (null = not found) */
