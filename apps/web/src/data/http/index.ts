@@ -10,7 +10,7 @@ import { adminBook, studentBook } from './book.ts';
 import { studentExams } from './exams.ts';
 import { studentHome } from './home.ts';
 import { adminLeaderboard, leaderboard } from './leaderboard.ts';
-import { adminPayments } from './payments.ts';
+import { adminPayments, studentPayments } from './payments.ts';
 import { adminDiscountCodes } from './discount-codes.ts';
 import { studentProfile } from './profile.ts';
 import type { ApiGet } from './request.ts';
@@ -44,6 +44,7 @@ export function createHttpSource(get: ApiGet): DataSource {
       ...studentRound(get),
       ...studentCertificates(get),
       ...studentAdmitCard(get),
+      ...studentPayments(get),
     },
     leaderboard: {
       ...unavailableSource.leaderboard,

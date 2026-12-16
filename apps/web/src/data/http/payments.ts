@@ -6,7 +6,9 @@ import {
   type AdminPaymentQuery,
   type AdminPaymentRow,
   type AdminSetting,
+  type MyPayment,
   type Paginated,
+  type PageQuery,
 } from '@sirat/shared';
 import type { DataSource } from '../source.ts';
 import { getJson, getJsonOrNull, isRecord, withQuery, type ApiGet } from './request.ts';
@@ -167,6 +169,54 @@ export function adminPayments(
         value: r.value as AdminSetting['value'],
         updatedAt: r.updatedAt as string,
       }));
+    },
+  };
+}
+
+const isMine = shape({
+  id: text,
+  invoiceNumber: text,
+  amountMinor: count,
+  currency: text,
+  status: oneOf(PAYMENT_STATUSES),
+  createdAt: text,
+  paidAt: textOrNull,
+});
+const isMinePage = (v: unknown): v is Paginated<Raw> =>
+  isRecord(v) &&
+  Array.isArray(v.items) &&
+  v.items.every(isMine) &&
+  count(v.page) &&
+  count(v.pageSize) &&
+  count(v.total);
+
+/** The API caps pageSize at 50. */
+export function myPaymentsPath(query: PageQuery): string {
+  return withQuery('/payments/mine', {
+    page: query.page,
+    pageSize: Math.min(query.pageSize, 50),
+  });
+}
+
+/** The student's own payments (S13; GET /payments/mine), each field picked by name. */
+export function studentPayments(get: ApiGet): Pick<DataSource['student'], 'listMyPayments'> {
+  return {
+    async listMyPayments(query) {
+      const page = await getJson(get, myPaymentsPath(query), isMinePage);
+      return {
+        items: page.items.map((p): MyPayment => ({
+          id: p.id as string,
+          invoiceNumber: p.invoiceNumber as string,
+          amountMinor: p.amountMinor as number,
+          currency: p.currency as string,
+          status: p.status as MyPayment['status'],
+          createdAt: p.createdAt as string,
+          paidAt: p.paidAt as string | null,
+        })),
+        page: page.page,
+        pageSize: page.pageSize,
+        total: page.total,
+      };
     },
   };
 }

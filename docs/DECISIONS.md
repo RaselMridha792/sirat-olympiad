@@ -8,6 +8,13 @@ One short entry per non-obvious technical or product decision. Newest first. For
 2. **Why no SDK:** a Sentry SDK collects the error message, request bodies, headers, cookies, local variables and breadcrumbs by default, and `@sentry/node` now brings OpenTelemetry and bundler plugins. This project never lets an error message out of the process (Prisma messages carry every query argument: `errorLogFields`). So the event is built from the log entry's already-safe fields only, picked by name: the error's name and stack frames, the log's own fixed message, the method, the route with its values taken out, a Prisma code and column names, a job id. No dependency is added.
 3. **Never in the way:** fire-and-forget with a 3 s timeout, every failure swallowed; at most 20 events a minute per process and each distinct error once per 5 minutes, so an outage sends one event, not thousands.
 4. **Still open (owner):** which tracker receives them (LAUNCH-PLAN §2's default is self-hosted; GlitchTip is the light, Sentry-compatible choice), and the web side (Next server and browser), which can reuse the same envelope code.
+## 2026-12-16 — Payment history and the receipt PDF (S13; Claude, handling the project for Rasel; Rasel's go of 16 Dec)
+
+1. **The page:** /dashboard/payments lists `GET /payments/mine` (it existed; no page used it) with each payment's real status from its row, never an assumed "paid" (the old site's bug). A payment carries the account only once it is paid (pay-then-register), so the list is usually one paid payment, plus a second one when someone paid twice.
+2. **The receipt:** `POST`/`GET /payments/:id/receipt`, the admit card and certificate PDFs' pattern on the same renderer: its own queue (`receipt-pdf`), the worker renders, the file waits 3 minutes in the cache Redis under a version hash and is served only while the payment and the name still match. Owner only (re-read; another user's payment is the same 404 as an unknown id), paid only (409 `not_paid`).
+3. **What it prints:** the name (the account's, as it is now), the invoice, PayStation's transaction ID, the time in Dhaka and the amount with any discount. **Never** the participant ID, the email or the phone: a receipt is the paper people forward, and the ID with the email is a login.
+4. **"Test payment":** any payment whose `gateway_env` is not `live` (sandbox, fake, demo) says so in a box on the receipt, so a sandbox receipt from the VPS can never pass for a real one.
+5. **Why not render on the API:** the same reason as #45. A render is CPU work in one Node thread, and the API replicas must stay free for the exam path.
 
 ## 2026-12-16 — The certificate PDF (core C2; finished from core's work in progress, Rasel's go of 16 Dec)
 

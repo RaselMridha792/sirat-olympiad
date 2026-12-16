@@ -117,6 +117,7 @@ export class EnvVars {
    */
   @IsInt() @Min(1) @Max(4) ADMIT_CARD_PDF_CONCURRENCY: number = 2;
   @IsInt() @Min(1) @Max(4) CERTIFICATE_PDF_CONCURRENCY: number = 2;
+  @IsInt() @Min(1) @Max(4) RECEIPT_PDF_CONCURRENCY: number = 2;
 
   // PayStation (payments plan section 3.5). Unset PAYSTATION_ENV = payments disabled; once set, the cross-field rules
   // in modules/payments/payment.config.ts apply at boot. The host is not configurable: an allow-list picks it.
@@ -146,6 +147,8 @@ export class EnvVars {
   @IsOptional() @Matches(/^[A-Za-z0-9_-]{1,64}$/) ADMIT_CARD_PDF_QUEUE_NAME?: string;
   /** Tests only: a run's own certificate PDF queue (the render job). Blank: "certificate-pdf". */
   @IsOptional() @Matches(/^[A-Za-z0-9_-]{1,64}$/) CERTIFICATE_PDF_QUEUE_NAME?: string;
+  /** Tests only: a run's own payment receipt PDF queue (the render job). Blank: "receipt-pdf". */
+  @IsOptional() @Matches(/^[A-Za-z0-9_-]{1,64}$/) RECEIPT_PDF_QUEUE_NAME?: string;
   /** Tests only: a run's own demo data queue (load and remove). Blank: "demo". */
   @IsOptional() @Matches(/^[A-Za-z0-9_-]{1,64}$/) DEMO_QUEUE_NAME?: string;
 }

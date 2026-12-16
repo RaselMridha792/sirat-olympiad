@@ -17,6 +17,7 @@ describe('opsEnv', () => {
       CERTIFICATES_QUEUE_NAME: undefined,
       ADMIT_CARD_PDF_QUEUE_NAME: undefined,
       CERTIFICATE_PDF_QUEUE_NAME: undefined,
+      RECEIPT_PDF_QUEUE_NAME: undefined,
     });
     expect(
       opsEnv({
@@ -46,6 +47,7 @@ describe('opsEnv', () => {
     [{ ...base, CERTIFICATES_QUEUE_NAME: 'cert ificates' }, 'CERTIFICATES_QUEUE_NAME'],
     [{ ...base, ADMIT_CARD_PDF_QUEUE_NAME: 'admit:card' }, 'ADMIT_CARD_PDF_QUEUE_NAME'],
     [{ ...base, CERTIFICATE_PDF_QUEUE_NAME: 'cert pdf' }, 'CERTIFICATE_PDF_QUEUE_NAME'],
+    [{ ...base, RECEIPT_PDF_QUEUE_NAME: 'receipt.pdf' }, 'RECEIPT_PDF_QUEUE_NAME'],
   ])('refuses a bad setting by name, never by value (%#)', (env, name) => {
     let message = '';
     try {

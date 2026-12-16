@@ -32,6 +32,7 @@ export const unavailableSource: DataSource = {
     getMyTeam: fail,
     getMyRound: fail,
     listMyCertificates: fail,
+    listMyPayments: fail,
     getBook: fail,
     getBookOrder: fail,
   },

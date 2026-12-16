@@ -17,6 +17,7 @@ export const studentShellMessages = defineMessages({
       book: 'Free Book',
       round: 'My Round',
       certificates: 'Certificates',
+      payments: 'My Payments',
       team: 'My Team',
     },
     /** Accessible name of the top-bar chip; starts with the visible text (the name). */
@@ -36,6 +37,7 @@ export const studentShellMessages = defineMessages({
       book: 'ফ্রি বই',
       round: 'আমার রাউন্ড',
       certificates: 'সার্টিফিকেট',
+      payments: 'আমার পেমেন্ট',
       team: 'আমার টিম',
     },
     userChip: (name: string) => `${name} — আমার প্রোফাইল`,

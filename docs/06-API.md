@@ -117,6 +117,8 @@ Pay first, account second: the form waits server-side in a registration attempt;
 | `GET /payments/mine` | Auth | `?page&pageSize` (≤ 50) → `Paginated<{ id, invoiceNumber, amountMinor, currency, status, createdAt, paidAt }>`, only the session user's |
 | `GET /payments/:id/status` | Owner | The same item; another user's payment is 404, never 403 |
 | `POST /payments/:id/recheck` | Owner | **202** `{ requested }`, as `current/recheck`; another user's payment is 404 |
+| `POST /payments/:id/receipt` | Owner (student, ambassador; re-read) | The receipt PDF of a **paid** payment (S13), the admit card PDF's pattern on the same renderer. Body `{ locale: 'bn' \| 'en' }` → 200 `{ status: 'ready' \| 'pending' }`; the worker renders it (queue `receipt-pdf`) and keeps it 3 minutes in the cache Redis. 409 `not_paid` for any other status; another user's payment is 404; staff and blocked accounts 403; 503 `pdf_unavailable` when the queue or the cache Redis is down |
+| `GET /payments/:id/receipt?locale=` | Owner (as above) | The file (`application/pdf`, `no-store`, `receipt-<invoice>.pdf`), or 404 `pdf_not_ready` (not made yet, expired, or made from details that have changed since; a poll with no file reads no database). It prints the name, the invoice, PayStation's transaction ID, the time and the amount with any discount; never the participant ID, the email or the phone. A payment that was not live (sandbox, fake, demo) says "test payment" |
 
 **The `sirat_reg` cookie** proves "my attempt" before an account exists:
 - 32 random bytes; only its SHA-256 is stored, on exactly one attempt;
