@@ -319,3 +319,122 @@ describe('POST /admin/users/export', () => {
     expect((await exportCsv(body, other.cookie)).status).toBe(200);
   });
 });
+
+describe('POST /admin/users/:id/block and /unblock', () => {
+  const block = (
+    id: string,
+    body: unknown = { reason: 'abusive messages' },
+    cookie = admin.cookie,
+  ) =>
+    call<{ blocked: boolean; changed: boolean; sessionsEnded: number }>(
+      env,
+      'POST',
+      `/admin/users/${id}/block`,
+      cookie,
+      body,
+    );
+  const unblock = (
+    id: string,
+    body: unknown = { reason: 'appeal accepted' },
+    cookie = admin.cookie,
+  ) =>
+    call<{ blocked: boolean; changed: boolean; sessionsEnded: number }>(
+      env,
+      'POST',
+      `/admin/users/${id}/unblock`,
+      cookie,
+      body,
+    );
+  const audits = (id: string, action: string) =>
+    prisma.auditLog.findMany({ where: { entityId: id, action } });
+
+  it.each(['manager', 'jury', 'student', 'ambassador'] as const)(
+    '%s gets 403 and nothing changes',
+    async (role) => {
+      const other = await sessionFor(env, prisma, { role });
+      const target = await makeUser(prisma, { role: 'student' });
+      expect((await block(target.id, undefined, other.cookie)).status).toBe(403);
+      expect((await unblock(target.id, undefined, other.cookie)).status).toBe(403);
+      const after = await prisma.user.findUniqueOrThrow({ where: { id: target.id } });
+      expect(after.isBlocked).toBe(false);
+    },
+  );
+
+  it('blocks a student: the flag, every session ended, /auth/me refused, one audit row with the reason', async () => {
+    const student = await sessionFor(env, prisma, { role: 'student' });
+    expect((await call(env, 'GET', '/auth/me', student.cookie)).status).toBe(200);
+
+    const res = await block(student.id);
+    expect(res.status).toBe(200);
+    expect(res.json).toEqual({ blocked: true, changed: true, sessionsEnded: 1 });
+    const after = await prisma.user.findUniqueOrThrow({ where: { id: student.id } });
+    expect(after.isBlocked).toBe(true);
+    expect(await prisma.session.count({ where: { userId: student.id, revokedAt: null } })).toBe(0);
+    expect((await call(env, 'GET', '/auth/me', student.cookie)).status).toBe(401);
+    const rows = await audits(student.id, 'user.blocked');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ actorId: admin.id, entityType: 'user' });
+    expect(rows[0]?.meta).toEqual({
+      reason: 'abusive messages',
+      role: 'student',
+      sessionsEnded: 1,
+    });
+
+    // The same state again changes nothing and writes no second audit row.
+    expect((await block(student.id)).json).toEqual({
+      blocked: true,
+      changed: false,
+      sessionsEnded: 0,
+    });
+    expect(await audits(student.id, 'user.blocked')).toHaveLength(1);
+  });
+
+  it('unblocks: the flag cleared and audited; unblocking an active account changes nothing', async () => {
+    const target = await makeUser(prisma, { role: 'ambassador', isBlocked: true });
+    const res = await unblock(target.id);
+    expect(res.status).toBe(200);
+    expect(res.json).toEqual({ blocked: false, changed: true, sessionsEnded: 0 });
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: target.id } })).isBlocked).toBe(
+      false,
+    );
+    const rows = await audits(target.id, 'user.unblocked');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.meta).toEqual({
+      reason: 'appeal accepted',
+      role: 'ambassador',
+      sessionsEnded: 0,
+    });
+    expect((await unblock(target.id)).json).toMatchObject({ changed: false });
+  });
+
+  it('blocks a jury or manager account, but never your own account or another admin', async () => {
+    for (const role of ['jury', 'manager'] as const) {
+      const staff = await makeUser(prisma, { role });
+      expect((await block(staff.id)).json).toMatchObject({ blocked: true, changed: true });
+    }
+    const self = await block(admin.id);
+    expect(self.status).toBe(409);
+    expect(self.json && (self.json as { details?: unknown }).details).toEqual(['self']);
+    const otherAdmin = await makeUser(prisma, { role: 'admin' });
+    const refused = await block(otherAdmin.id);
+    expect(refused.status).toBe(409);
+    expect((refused.json as { details?: unknown }).details).toEqual(['admin_target']);
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: otherAdmin.id } })).isBlocked).toBe(
+      false,
+    );
+    expect(await audits(otherAdmin.id, 'user.blocked')).toHaveLength(0);
+  });
+
+  it('needs a reason of 3-200 characters, refuses unknown fields, 404 for an unknown id, 400 for a bad one', async () => {
+    const target = await makeUser(prisma, { role: 'student' });
+    expect((await block(target.id, {})).status).toBe(400);
+    expect((await block(target.id, { reason: '  x ' })).status).toBe(400);
+    expect((await block(target.id, { reason: 'x'.repeat(201) })).status).toBe(400);
+    expect((await block(target.id, { reason: 'spam', isBlocked: false })).status).toBe(400);
+    expect((await block('00000000-0000-4000-8000-000000000000')).status).toBe(404);
+    expect((await block('not-a-uuid')).status).toBe(400);
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: target.id } })).isBlocked).toBe(
+      false,
+    );
+  });
+});

@@ -19,6 +19,7 @@ import {
   type AdminUserRow,
   type Paginated,
   type StudentProfile,
+  type UserBlockResult,
 } from '@sirat/shared';
 import type { Request } from 'express';
 import { Readable } from 'node:stream';
@@ -26,11 +27,14 @@ import { errorLogFields } from '../../common/all-exceptions.filter';
 import type { AuthUser } from '../auth/access-token.service';
 import { CurrentUser, Roles } from '../auth/auth.decorators';
 import { type Actor, AdminUsersService } from './admin-users.service';
-import { AdminUserListQueryDto, ExportUsersDto } from './dto/admin-users.dto';
+import { AdminUserListQueryDto, BlockUserDto, ExportUsersDto } from './dto/admin-users.dto';
 import { CorrectGradeDto } from './dto/profile.dto';
 import { ProfileService } from './profile.service';
 
 const actorOf = (user: AuthUser, req: Request): Actor => ({ id: user.id, ip: req.ip ?? null });
+
+/** A few a minute is plenty for block/unblock (the per-user limit also applies). */
+const ADMIN_WRITE_TIER = { default: { limit: 20, ttl: 60_000 } };
 
 /** Exports per admin per hour; the per-user key of UserOrIpThrottlerGuard makes it per admin. */
 const EXPORT_TIER = { default: { limit: ADMIN_USER_EXPORT.perHour, ttl: 60 * 60 * 1000 } };
@@ -74,6 +78,32 @@ export class AdminUsersController {
     @Req() req: Request,
   ): Promise<StudentProfile> {
     return this.profiles.correctGrade(id, body, actorOf(user, req));
+  }
+
+  /** Blocks an account (not your own, not an admin) and ends its sessions; audited with the reason. */
+  @Throttle(ADMIN_WRITE_TIER)
+  @Post(':id/block')
+  @HttpCode(200)
+  block(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: BlockUserDto,
+    @CurrentUser() user: AuthUser,
+    @Req() req: Request,
+  ): Promise<UserBlockResult> {
+    return this.users.setBlocked(id, true, body.reason, actorOf(user, req));
+  }
+
+  /** Lets a blocked account sign in again; audited with the reason. */
+  @Throttle(ADMIN_WRITE_TIER)
+  @Post(':id/unblock')
+  @HttpCode(200)
+  unblock(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: BlockUserDto,
+    @CurrentUser() user: AuthUser,
+    @Req() req: Request,
+  ): Promise<UserBlockResult> {
+    return this.users.setBlocked(id, false, body.reason, actorOf(user, req));
   }
 
   @Throttle(EXPORT_TIER)

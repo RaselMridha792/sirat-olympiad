@@ -58,7 +58,39 @@ describe('create-admin CLI', () => {
     const audit = await prisma.auditLog.findFirstOrThrow({
       where: { action: 'admin.created', entityId: id },
     });
-    expect(audit.meta).toEqual({ via: 'cli' });
+    expect(audit.meta).toEqual({ via: 'cli', role: 'admin' });
+  });
+
+  it.each(['jury', 'manager'] as const)(
+    'creates a %s account with --role, audited as staff.created',
+    async (role) => {
+      const address = email();
+      const { code, out } = cli(
+        ['--email', address, '--name', 'A Judge', '--role', role, '--password-stdin'],
+        `${PASSWORD}\n`,
+      );
+      expect(code).toBe(0);
+      const id = /(?:Jury|Manager) created: ([0-9a-f-]{36})/.exec(out)?.[1];
+      expect(id).toBeDefined();
+      expect(out).not.toContain(PASSWORD);
+      const user = await prisma.user.findUniqueOrThrow({ where: { id } });
+      expect(user).toMatchObject({ email: address, role });
+      expect(user.passwordHash).toMatch(/^\$argon2id\$/);
+      const audit = await prisma.auditLog.findFirstOrThrow({
+        where: { action: 'staff.created', entityId: id },
+      });
+      expect(audit.meta).toEqual({ via: 'cli', role });
+    },
+  );
+
+  it('refuses a student or ambassador role and creates nothing', () => {
+    const address = email();
+    const { code, out } = cli(
+      ['--email', address, '--name', 'A', '--role', 'student', '--password-stdin'],
+      `${PASSWORD}\n`,
+    );
+    expect(code).toBe(2);
+    expect(out).toMatch(/--role must be admin, manager or jury/);
   });
 
   it('refuses a common password and creates nothing', () => {

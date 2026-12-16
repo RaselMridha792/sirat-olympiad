@@ -14,6 +14,7 @@ describe('create-admin arguments', () => {
     expect(parseArgs(['--email', ' Ops@Sirat.Test ', '--name', ' Ops Admin '])).toEqual({
       email: 'ops@sirat.test',
       name: 'Ops Admin',
+      role: 'admin',
       passwordStdin: false,
     });
     expect(parseArgs(['--password-stdin', '--email', 'a@b.co', '--name', 'A'])).toMatchObject({
@@ -42,11 +43,29 @@ describe('create-admin arguments', () => {
     [[], /Usage/],
     [['--email', 'a@b.co'], /Usage/],
     [['--email', '--name', 'A'], /--email needs a value/],
-    [['--role', 'admin'], /Unknown argument/],
+    [['--email', 'a@b.co', '--name', 'A', '--role'], /--role needs a value/],
+    [
+      ['--email', 'a@b.co', '--name', 'A', '--role', 'student'],
+      /--role must be admin, manager or jury/,
+    ],
+    [
+      ['--email', 'a@b.co', '--name', 'A', '--role', 'ambassador'],
+      /--role must be admin, manager or jury/,
+    ],
+    [
+      ['--email', 'a@b.co', '--name', 'A', '--role', 'Jury'],
+      /--role must be admin, manager or jury/,
+    ],
   ])('shows the usage for %j (exit code 2)', (argv, message) => {
     const e = failure(argv as string[]);
     expect(e.message).toMatch(message);
     expect(e.exitCode).toBe(2);
+  });
+
+  it('takes --role for the staff roles only; without it the account is an admin', () => {
+    for (const role of ['admin', 'manager', 'jury'] as const)
+      expect(parseArgs(['--email', 'a@b.co', '--name', 'A', '--role', role]).role).toBe(role);
+    expect(parseArgs(['--email', 'a@b.co', '--name', 'A']).role).toBe('admin');
   });
 
   it('refuses an invalid email and an overlong name', () => {
