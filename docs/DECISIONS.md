@@ -2,6 +2,13 @@
 
 One short entry per non-obvious technical or product decision. Newest first. Format: date · decision · why · who.
 
+## 2026-12-16 — Staff accounts from the CLI, and admins block accounts (Claude, handling the project for Rasel; Rasel's go of 16 Dec)
+
+1. **The gap:** judges and managers could not be created at all (`create-admin` made only admins, and no role change existed), so the video round's jury needed SQL by hand; and nothing could set `users.is_blocked`, which every service already checks (04-FEATURES M2, P0).
+2. **Staff accounts:** `create-admin --role admin|manager|jury` (default admin, so every existing use is unchanged). Same hidden password prompt, same policy, created verified; audit `admin.created` or `staff.created`, `meta = { via: cli, role }`. A student or ambassador role is refused (exit 2): staff log in with a password, students with their participant ID (CHECKs `users_password_for_staff`, `users_no_password_for_students`). **Why the CLI, not a web form:** no admin ever sees or sets another person's password, and no invite email is needed while SES has no production access. A web invite flow can come later if the client wants judges added without the operator.
+3. **Block:** `POST /admin/users/:id/block|unblock` with a reason (3–200), admin only and re-read. One transaction locks the target, writes the flag, ends every session on a block (`endSessionsOf`, as P1b and the 2FA reset do) and writes `user.blocked`/`user.unblocked` with the reason, the role and the count. Same state again: 200 `changed: false`, no audit row. **Never your own account (409 `self`) and never another admin (409 `admin_target`):** a stolen admin session cannot lock the other admins out; an admin is removed by the operator. Access tokens already issued run out within 15 minutes, but `/auth/me` and every write re-read the flag, so the dashboards and the exam end at once.
+4. **No role-change endpoint** (`POST /admin/users/:id/role` stays unbuilt): ambassador is already its own approve/revoke, and staff ↔ student cannot be a flag flip (passwords vs participant IDs). Per DECISIONS 2026-11-01 "Admin two-factor login", a future change away from admin or manager must also remove the second factor.
+
 ## 2026-11-11 — The PDF renderer and the admit card PDF (core A2; the lead's approval with conditions, 11 Nov)
 
 - **Stack, pinned exactly:**

@@ -23,6 +23,7 @@ import {
   type DetailItem,
 } from '@sirat/ui';
 import { AmbassadorButton } from '@/components/admin/AmbassadorButton';
+import { BlockUserButton } from '@/components/admin/BlockUserButton';
 import { CorrectGradeButton } from '@/components/admin/CorrectGradeButton';
 import { ReissueParticipantIdButton } from '@/components/admin/ReissueParticipantIdButton';
 import { ExportUsersButton } from '@/components/admin/ExportUsersButton';
@@ -82,7 +83,7 @@ export default async function AdminUsersPage({
 }: {
   searchParams: Promise<SearchParams>;
 }) {
-  await requireAccess('/admin/users');
+  const me = await requireAccess('/admin/users');
   const params = await searchParams;
   const [{ locale, m }, { m: c }, data] = await Promise.all([
     getMessages(adminUsersMessages),
@@ -354,6 +355,7 @@ export default async function AdminUsersPage({
               m={m}
               c={c}
               gradeLevels={options?.gradeLevels ?? []}
+              actorId={me.id}
             />
           ) : (
             <p className="text-sm text-ink-muted">{m.notFoundText}</p>
@@ -379,12 +381,15 @@ function UserDetails({
   m,
   c,
   gradeLevels,
+  actorId,
 }: {
   user: AdminUserDetail;
   locale: Locale;
   m: AdminUsersMessages;
   c: CommonMessages;
   gradeLevels: ProfileOptions['gradeLevels'];
+  /** The signed-in admin: their own account gets no block button (the API refuses it too). */
+  actorId: string;
 }) {
   const d = m.detail;
   const missing = <span className="text-ink-muted">{c.notProvided}</span>;
@@ -488,6 +493,16 @@ function UserDetails({
       {user.registration ? (
         <div>
           <ReissueParticipantIdButton locale={locale} userId={user.id} />
+        </div>
+      ) : null}
+      {/* Block or unblock (06-API "Admin students list", block): never your own account or another admin. */}
+      {user.role !== 'admin' && user.id !== actorId ? (
+        <div>
+          <BlockUserButton
+            locale={locale}
+            userId={user.id}
+            action={user.isBlocked ? 'unblock' : 'block'}
+          />
         </div>
       ) : null}
     </div>
