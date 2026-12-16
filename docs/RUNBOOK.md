@@ -923,7 +923,7 @@ pnpm --filter @sirat/api admin:2fa-requirement --roles "admin,manager" --reason 
 - **Two certificates drawing the same check code** (48 random bits, so rare) fails the whole issue run on the unique code; the job tries again by itself (3 tries) and draws new codes, so nothing is half-issued. Only three failures in a row show in `ops-check`.
 - **Revoke** a wrong certificate on `/admin/certificates` with a reason. It stops checking online at once; it is never deleted, and the same student cannot get the same one again (one per type and round).
 - **The public check** is `/verify/<code>`, printed on the certificate. It shows only the name and the award; a revoked or unknown code shows "No valid certificate". One network can check 30 times a minute.
-- **The PDF** is not built yet (C6c-2, after the owner approves the library): students see "comes soon".
+- **The PDF** (core C2): "Download PDF" on the student's certificate. The worker renders it (queue `certificate-pdf`) from the template version pinned at issue and keeps it 3 minutes in the cache Redis; a revoked certificate is never printed. ops-check watches the queue's failed jobs like the admit card PDF's. Nothing to operate day to day; if students report "could not be made", check the worker's logs and the queue (`ops-check`).
 - **Check the counts** (no names):
 
 ```bash
