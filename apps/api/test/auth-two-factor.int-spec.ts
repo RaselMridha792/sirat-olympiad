@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import type { PrismaClient, Role } from '@prisma/client';
+import { logsInWithParticipantId } from '@sirat/shared';
 import type Redis from 'ioredis';
 import { ACCESS_COOKIE } from '../src/modules/auth/access-token.service';
 import { PasswordService } from '../src/modules/auth/password.service';
@@ -91,7 +92,7 @@ async function person(role: Role = 'admin', enrolled = true): Promise<Staff> {
   const user = await makeUser(prisma, {
     email: `tfa-${randomUUID().slice(0, 8)}@test.invalid`,
     role,
-    passwordHash,
+    passwordHash: logsInWithParticipantId(role) ? null : passwordHash,
     emailVerifiedAt: new Date(),
   });
   const secret = newTotpSecret();

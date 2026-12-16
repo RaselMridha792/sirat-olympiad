@@ -157,8 +157,6 @@ export const REGISTRATION_FORM = {
   nameMin: 2,
   nameMax: 100,
   emailMax: 254,
-  passwordMin: 8,
-  passwordMax: 128,
   institutionMin: 2,
   institutionMax: 150,
   promoCodePattern: '^[A-Za-z0-9_-]{3,40}$',
@@ -181,7 +179,6 @@ export interface StartRegistrationInput {
   name: string;
   phone: string;
   email: string;
-  password: string;
   district: string;
   institution: string;
   educationType: string;

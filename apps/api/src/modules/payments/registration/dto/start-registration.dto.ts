@@ -13,7 +13,6 @@ import {
   type ValidationOptions,
 } from 'class-validator';
 import { normalizeEmail } from '../../../auth/dto/login.dto';
-import { IsAcceptablePassword } from '../../../auth/password-policy';
 
 export const trim = ({ value }: { value: unknown }): unknown =>
   typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : value;
@@ -61,10 +60,6 @@ export class StartRegistrationDto {
   @IsNotDemoEmail()
   @MaxLength(254)
   email!: string;
-
-  @IsString()
-  @IsAcceptablePassword()
-  password!: string;
 
   @IsIn(BD_DISTRICTS)
   district!: string;

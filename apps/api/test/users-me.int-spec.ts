@@ -299,7 +299,10 @@ describe('POST /admin/users/:id/grade-level', () => {
     const manager = await sessionFor(env, prisma, { role: 'manager' });
     expect((await correct(manager.cookie, s.user.id, body)).status).toBe(403);
     const demoted = await sessionFor(env, prisma, { role: 'admin' });
-    await prisma.user.update({ where: { id: demoted.id }, data: { role: 'student' } });
+    await prisma.user.update({
+      where: { id: demoted.id },
+      data: { role: 'student', passwordHash: null },
+    });
     expect((await correct(demoted.cookie, s.user.id, body)).status).toBe(403);
     expect((await prisma.user.findUnique({ where: { id: s.user.id } }))!.gradeLevelId).toBe(
       grades[0]!.id,

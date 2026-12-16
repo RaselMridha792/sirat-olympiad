@@ -205,7 +205,6 @@ export async function startRegistration(
     name: 'TEST Payer',
     phone: testPhone(),
     email: email(),
-    password: PASSWORD,
     district: 'Dhaka',
     institution: 'Sirat Test School',
     educationType: EDUCATION_TYPES[0],
