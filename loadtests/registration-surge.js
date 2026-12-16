@@ -147,7 +147,6 @@ function student(data, n) {
     name: `Load Test ${n}`,
     phone: `019${String((Number(data.runId) * 1000 + n) % 100_000_000).padStart(8, '0')}`,
     email: `load-${data.runId}-${n}@load.invalid`,
-    password: `Load-${data.runId}-${n}-kq7W`,
     district: data.districts[n % data.districts.length],
     institution: 'Load Test School',
     educationType: data.educationTypes[n % data.educationTypes.length],

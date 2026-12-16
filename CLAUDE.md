@@ -83,8 +83,9 @@ Local setup, fixtures and ports: `docs/RUNBOOK.md` section 0. The repo is public
 
 ## 4. Current state (update this when it changes)
 
-- **Launch target (Lead, 2026-10-31): 2026-11-15, first step registration and payment only.** Everything is ready on 15 Nov; registration stays closed until an admin opens it, expected 25 Nov (owner, DECISIONS). Launch readiness (deploy, TLS, backups, runtime DB role, monitoring, maintenance page, checklist): `docs/plans/LAUNCH-PLAN.md`.
+- **Launch:** the first target (2026-11-15, registration and payment only; Lead, 2026-10-31) passed with every buildable item built. Registration stays closed until an admin opens it, after the client's approvals (the categories, the legal texts, the business facts on the site, the dates; listed in `docs/PENDING-APPROVALS.md`, an untracked file in the main checkout) and the live PayStation merchant. Launch readiness (deploy, TLS, backups, runtime DB role, monitoring, maintenance page, checklist): `docs/plans/LAUNCH-PLAN.md`.
 - **Sessions** (the lead session gives the tasks and merges the pull requests): **A2** (auth, launch readiness; DBs `sirat`/`sirat_test`, Redis DB 0); **payments** (registration + PayStation, `docs/plans/PAYMENTS-PLAN.md`; `sirat_pay`/`sirat_pay_test`, Redis DB 1); **exam** (`docs/plans/EXAM-PLAN.md`; `sirat_exam`/`sirat_exam_test`, Redis DB 2); **core** (`docs/plans/CORE-PLAN.md`; `sirat_core`/`sirat_core_test`, Redis DB 3: admin students list, the public entry page, privacy/terms/refund-policy pages, profile, announcements, ambassador, rounds/jury/certificates).
+- **Since 2026-12-16 Claude handles the project day to day for Rasel** (the lead's role: tasks, reviews, merges). Merges, pushes and deploys still go ahead only on Rasel's go.
 - **Merged (main 5f261e3, PRs to #79, numbers of the private archive; details in `docs/DECISIONS.md`):**
   - Auth: A2.0–A2.x (#3–#7), first-admin CLI (#10), web session (#12), refresh budget (#15), per-user limits (#20), admin 2FA (#76).
   - Payments: plan (#11), foundation (#14), PayStation client, fake and selfcheck (#18), registration start and status (#21), the money flow (#27), the wizard, result page and admin payments (#33), the k6 registration surge (#44), the free book (#36, #42), the 10-minute checkout (#50), the D6 attempt scrub (#56), the fake PayStation image (#65), the CSV question import (E7a, #67).
@@ -110,21 +111,29 @@ Local setup, fixtures and ports: `docs/RUNBOOK.md` section 0. The repo is public
     - the participant-ID login (plan #28, spray alert #30, login #39);
     - C1 certificate templates, API (#42);
     - demo follow-ups (#36, #38, #44).
+- **Merged 6–16 Dec (public PR numbers #45–#58):**
+  - 6–7 Dec: the CLAUDE.md state (#46); demo logins with the participant ID (#47); registration without a password, P2 (#48); migration file permissions (#50); L8, the runtime role `sirat_app` (A2's #3).
+  - 16 Dec:
+    - the shared PDF renderer and the admit card PDF (#45); the certificate PDF, C2 (#55); the payment history page and receipt PDF, S13 (#57);
+    - C1 certificate template admin pages (#49); `/registrations/me` masks the participant ID (#51);
+    - staff accounts with `create-admin --role admin|manager|jury`, and admins block or unblock accounts (#52);
+    - the public and legal texts say: no password, email + participant ID (#53); the registration dates on /admin/settings (#54);
+    - the CI real-IP test flake (#56); error tracking to a Sentry-compatible server, off until `SENTRY_DSN` is set (#58).
 - **Login:**
   - Students and ambassadors log in with email + participant ID, the ID on the admit card, and have no password (owner, 2026-11-10; DECISIONS 2026-11-11).
   - Staff (admin, manager, jury) log in with a password, plus 2FA for admin and manager.
   - The 2FA requirement is a setting on /admin/security; it is off on the VPS for testing, and the prelaunch check FAILs while it is off.
 - Phases: `docs/10-BUILD-PLAN.md`. Every buildable item is built now (owner, 2026-11-01); the public site waits for the design (core's homepage draft is in progress).
-- **VPS:** a Hostinger VPS runs the release at https://sirat.raselmridha.com (`deploy.sh`), with payments switched off there for now.
+- **VPS:** a Hostinger VPS runs the release at https://sirat.raselmridha.com (`deploy.sh`; release 4881aa5 since 2026-12-16, the one before c92ca1c). PayStation is the sandbox there and registration is closed.
   - The domain is a Hostinger DNS A record; the sslip host is retired.
   - The Let's Encrypt certificate is renewed by hand before ~2027-01-09.
   - Still to come (LAUNCH-PLAN): Cloudflare, the off-server backup bucket, SES production access (an AWS review of up to ~24 h: RUNBOOK §12) and the live PayStation merchant.
 - Not built or not merged yet:
-  - L8, the switch to `sirat_app` (A2's draft #3, waiting on Rasel's values), and the prelaunch check of its boot line;
   - L14 part 2 (k6 on the VPS: exam's login surge, then the numbers to A2; since #39 the student login has no argon2);
-  - payments' P2: the registration form without a password. It brings the reverse CHECK; exam's demo-user change goes in before or with it;
+  - error tracking: the tracker that receives the events (a self-hosted GlitchTip, LAUNCH-PLAN's default, or Sentry's service) and the web side (Next server and browser);
+  - P2 features: learning resources (S16), traffic sources / UTM (M11), reset participant (M12);
   - the legal texts: the client's review of #2's drafts;
-  - the public site (Phase D): the pages exist with placeholder texts and wait for the design;
+  - the public site (Phase D): the pages exist with placeholder texts and wait for the client's design, with the real sitemap and robots;
   - owner decisions pending: the two age groups instead of the three categories, the brand name, and jury 2FA.
 - PayStation: official docs read; summary in `docs/paystation/PAYSTATION-NOTES.md` (the PDF and Postman export stay local, git-ignored).
 - The web reads the real session (`apps/web/src/lib/session.ts`). Production dashboards read the API through `apps/web/src/data/http/` (one file per area, all wired); a method without an area file would show the error state. Development uses the mock unless `DATA_SOURCE=http`.
