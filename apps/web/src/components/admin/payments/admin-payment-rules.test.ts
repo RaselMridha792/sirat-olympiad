@@ -4,7 +4,15 @@ import {
   adminPaymentsMessages,
   adminSettingsMessages,
 } from '../../../i18n/messages/admin-payments.ts';
-import { actionProblem, parseFeeTaka, validReason, validTrxId } from './admin-payment-rules.ts';
+import {
+  actionProblem,
+  dhakaInputToIso,
+  isoToDhakaInput,
+  parseFeeTaka,
+  planWindow,
+  validReason,
+  validTrxId,
+} from './admin-payment-rules.ts';
 
 test('the fee is whole taka from 10 to 10,000, sent as paisa; Bangla digits and thousands commas work', () => {
   assert.equal(parseFeeTaka('400'), 40000);
@@ -53,4 +61,57 @@ test('every problem has a bn and an en text in both admin forms that can show it
       'network',
     ] as const)
       assert.ok(m.reconcile.errors[p].length > 5, p);
+});
+
+test('registration dates: Dhaka time in the form, UTC in the API; empty means not set', () => {
+  assert.equal(dhakaInputToIso('2026-12-25T10:00'), '2026-12-25T04:00:00.000Z');
+  assert.equal(dhakaInputToIso('2027-01-01T03:30'), '2026-12-31T21:30:00.000Z');
+  assert.equal(dhakaInputToIso(''), null);
+  assert.equal(dhakaInputToIso('  '), null);
+  assert.equal(dhakaInputToIso('2026-02-31T10:00'), undefined);
+  assert.equal(dhakaInputToIso('2026-12-25T24:00'), undefined);
+  assert.equal(dhakaInputToIso('25/12/2026 10:00'), undefined);
+  assert.equal(isoToDhakaInput('2026-12-25T04:00:00.000Z'), '2026-12-25T10:00');
+  assert.equal(isoToDhakaInput('2026-12-31T21:30:00.000Z'), '2027-01-01T03:30');
+  assert.equal(isoToDhakaInput(null), '');
+  assert.equal(isoToDhakaInput('nonsense'), '');
+  assert.equal(
+    dhakaInputToIso(isoToDhakaInput('2026-11-25T00:00:00.000Z')),
+    '2026-11-25T00:00:00.000Z',
+  );
+});
+
+test('registration dates: opens before closes, unchanged is refused, and the PUT order follows the API check', () => {
+  const none = { opens: null, closes: null };
+  assert.deepEqual(planWindow(none, { opens: 'x', closes: '' }), { problem: 'dateInvalid' });
+  assert.deepEqual(planWindow(none, { opens: '2026-12-25T10:00', closes: '2026-12-25T10:00' }), {
+    problem: 'order',
+  });
+  assert.deepEqual(planWindow(none, { opens: '', closes: '' }), { problem: 'unchanged' });
+
+  // First time: open first, then close.
+  const first = planWindow(none, { opens: '2026-12-25T10:00', closes: '2027-01-10T23:59' });
+  assert.ok('steps' in first);
+  assert.deepEqual(
+    first.steps.map((s) => s.key),
+    ['registration_opens_at', 'registration_closes_at'],
+  );
+  assert.equal(first.steps[0]?.expected, null);
+
+  // Both later, the new open after the stored close: close first.
+  const current = { opens: '2026-12-25T04:00:00.000Z', closes: '2027-01-10T17:59:00.000Z' };
+  const later = planWindow(current, { opens: '2027-02-01T10:00', closes: '2027-02-20T10:00' });
+  assert.ok('steps' in later);
+  assert.deepEqual(
+    later.steps.map((s) => s.key),
+    ['registration_closes_at', 'registration_opens_at'],
+  );
+  assert.equal(later.steps[0]?.expected, current.closes);
+
+  // Only the close changes: one PUT; clearing a date sends null.
+  const onlyClose = planWindow(current, { opens: '2026-12-25T10:00', closes: '' });
+  assert.ok('steps' in onlyClose);
+  assert.deepEqual(onlyClose.steps, [
+    { key: 'registration_closes_at', value: null, expected: current.closes },
+  ]);
 });
