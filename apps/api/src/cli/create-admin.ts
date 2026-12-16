@@ -1,16 +1,18 @@
 /**
- * Creates the first admin (and any later one) from the command line. There is no sign-up for admins, and roles are
- * never accepted from the web (RULEBOOK §18), so an operator creates them here (RUNBOOK §13).
+ * Creates the first admin (and any later one), and every other staff account (manager, jury), from the command line.
+ * There is no sign-up for staff, and roles are never accepted from the web (RULEBOOK §18), so an operator creates them
+ * here (RUNBOOK §13). `--role` picks the staff role; without it the account is an admin, as before.
  *
  *   VPS:   docker compose --env-file .env -f infra/docker-compose.yml run --rm --no-deps api \
- *            node dist/cli/create-admin.js --email ops@example.org --name "Ops Admin"
+ *            node dist/cli/create-admin.js --email judge@example.org --name "A Judge" --role jury
  *   Local: pnpm --filter @sirat/api admin:create --email ops@example.org --name "Ops Admin"
  *
  * The password is typed at a hidden prompt (twice), so the command needs a terminal (no -T with docker compose run).
  * It is never an argument or an environment variable (shell history, process list). `--password-stdin` reads the first
  * line of piped stdin instead: for tests only, since a piped password usually ends up in shell history. It must pass
- * the owner's policy. The account is created verified, with role admin, hashed with argon2id like every password; an
- * audit row records it. An existing email is refused, never changed. Prints the new user id only.
+ * the owner's policy. The account is created verified, with the chosen staff role, hashed with argon2id like every
+ * password; an audit row records it (`admin.created`, or `staff.created` with the role). An existing email is
+ * refused, never changed. Prints the new user id only.
  */
 import { Prisma, PrismaClient, Role } from '@prisma/client';
 import { isDemoEmail } from '@sirat/shared';
@@ -27,7 +29,13 @@ export class AdminCliError extends Error {
   }
 }
 
-const USAGE = 'Usage: create-admin --email <address> --name "<full name>"';
+const USAGE =
+  'Usage: create-admin --email <address> --name "<full name>" [--role admin|manager|jury]';
+/** The staff roles: the ones that log in with a password (CHECK users_password_for_staff). Never student/ambassador. */
+export const STAFF_ROLES = ['admin', 'manager', 'jury'] as const;
+export type StaffRole = (typeof STAFF_ROLES)[number];
+const isStaffRole = (value: string): value is StaffRole =>
+  (STAFF_ROLES as readonly string[]).includes(value);
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const POLICY_MESSAGES = {
   too_short: 'The password must be at least 8 characters.',
@@ -38,9 +46,12 @@ const POLICY_MESSAGES = {
 export interface AdminInput {
   email: string;
   name: string;
+  /** Defaults to admin (the command's first use: the first admin). */
+  role?: StaffRole;
 }
 
 export interface AdminArgs extends AdminInput {
+  role: StaffRole;
   /** `--password-stdin`: the first line of piped stdin instead of the prompt (tests only). */
   passwordStdin: boolean;
 }
@@ -50,7 +61,7 @@ export function parseArgs(argv: readonly string[]): AdminArgs {
   let passwordStdin = false;
   for (let i = 0; i < argv.length; i += 1) {
     const flag = argv[i] ?? '';
-    if (flag === '--email' || flag === '--name') {
+    if (flag === '--email' || flag === '--name' || flag === '--role') {
       const value = argv[i + 1];
       if (value === undefined || value.startsWith('--'))
         throw new AdminCliError(`${flag} needs a value. ${USAGE}`, 2);
@@ -77,10 +88,13 @@ export function parseArgs(argv: readonly string[]): AdminArgs {
   if (!EMAIL.test(email) || email.length > 254 || isDemoEmail(email))
     throw new AdminCliError('That is not a valid email address.');
   if (name.length > 100) throw new AdminCliError('The name must be at most 100 characters.');
-  return { email, name, passwordStdin };
+  const role = values.role ?? 'admin';
+  if (!isStaffRole(role))
+    throw new AdminCliError(`--role must be admin, manager or jury. ${USAGE}`, 2);
+  return { email, name, role, passwordStdin };
 }
 
-/** Creates the admin in one transaction with its audit row; returns the new user id. */
+/** Creates the staff account in one transaction with its audit row; returns the new user id. */
 export async function createAdmin(
   prisma: PrismaClient,
   input: AdminInput,
@@ -90,13 +104,14 @@ export async function createAdmin(
   const problem = passwordProblem(password);
   if (problem) throw new AdminCliError(POLICY_MESSAGES[problem]);
   const passwordHash = await passwords.hash(password);
+  const role = input.role ?? 'admin';
   try {
     return await prisma.$transaction(async (tx) => {
       const user = await tx.user.create({
         data: {
           email: input.email,
           name: input.name,
-          role: Role.admin,
+          role: Role[role],
           passwordHash,
           emailVerifiedAt: new Date(), // created by an operator: no verification email (U26)
         },
@@ -104,10 +119,10 @@ export async function createAdmin(
       });
       await tx.auditLog.create({
         data: {
-          action: 'admin.created',
+          action: role === 'admin' ? 'admin.created' : 'staff.created',
           entityType: 'user',
           entityId: user.id,
-          meta: { via: 'cli' },
+          meta: { via: 'cli', role },
         },
       });
       return user.id;
@@ -180,8 +195,13 @@ async function main(): Promise<void> {
   const password = await readPassword(args.passwordStdin);
   const prisma = new PrismaClient();
   try {
-    const id = await createAdmin(prisma, { email: args.email, name: args.name }, password);
-    process.stdout.write(`Admin created: ${id}\n`);
+    const id = await createAdmin(
+      prisma,
+      { email: args.email, name: args.name, role: args.role },
+      password,
+    );
+    const label = { admin: 'Admin', manager: 'Manager', jury: 'Jury' }[args.role];
+    process.stdout.write(`${label} created: ${id}\n`);
   } finally {
     await prisma.$disconnect();
   }
@@ -191,7 +211,7 @@ if (require.main === module) {
   main().catch((e: unknown) => {
     const known = e instanceof AdminCliError;
     process.stderr.write(
-      `${known ? e.message : 'Could not create the admin (unexpected error).'}\n`,
+      `${known ? e.message : 'Could not create the account (unexpected error).'}\n`,
     );
     process.exit(known ? e.exitCode : 1);
   });

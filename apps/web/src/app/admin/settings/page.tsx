@@ -3,7 +3,11 @@ import { Settings } from 'lucide-react';
 import type { AdminSetting, AdminSettingKey } from '@sirat/shared';
 import { Badge, Card, DetailList, type DetailItem } from '@sirat/ui';
 import { DemoDataCard } from '@/components/admin/demo/DemoDataCard';
-import { FeeDialog, RegistrationSwitch } from '@/components/admin/payments/SettingsActions';
+import {
+  FeeDialog,
+  RegistrationSwitch,
+  WindowDialog,
+} from '@/components/admin/payments/SettingsActions';
 import { getData } from '@/data';
 import type { SearchParams } from '@/data/query';
 import type { Locale } from '@/i18n';
@@ -28,9 +32,9 @@ export async function generateMetadata(): Promise<Metadata> {
 
 /**
  * Registration settings (plan 3.4; admin only, not manager): open or close registration and change the fee, each
- * from the value this page shows (`expected`), so an old page never overwrites a newer change. The window and the
- * checkout time limit are shown; they are changed through the same API (no form here yet). Below: the demo data card
- * (exam; DECISIONS 2026-11-08 "Demo data").
+ * from the value this page shows (`expected`), so an old page never overwrites a newer change; the registration window
+ * (Bangladesh time) the same way. The checkout time limit is shown only (PayStation's link lifetime, DECISIONS
+ * 2026-11-01). Below: the demo data card (exam; DECISIONS 2026-11-08 "Demo data").
  */
 export default async function AdminSettingsPage({
   searchParams,
@@ -51,6 +55,10 @@ export default async function AdminSettingsPage({
   const byKey = new Map(settings.map((s) => [s.key, s]));
   const open = byKey.get('registration_open')?.value === true;
   const fee = byKey.get('registration_fee_minor')?.value;
+  const dateOf = (key: 'registration_opens_at' | 'registration_closes_at') => {
+    const value = byKey.get(key)?.value;
+    return typeof value === 'string' ? value : null;
+  };
 
   const items: DetailItem[] = ORDER.flatMap((key) => {
     const setting = byKey.get(key);
@@ -86,6 +94,13 @@ export default async function AdminSettingsPage({
               <RegistrationSwitch locale={locale} open={open} />
             ) : null}
             {typeof fee === 'number' ? <FeeDialog locale={locale} currentMinor={fee} /> : null}
+            {byKey.has('registration_opens_at') || byKey.has('registration_closes_at') ? (
+              <WindowDialog
+                locale={locale}
+                opensAt={dateOf('registration_opens_at')}
+                closesAt={dateOf('registration_closes_at')}
+              />
+            ) : null}
           </div>
         </div>
         <DetailList columns={2} items={items} />

@@ -576,7 +576,7 @@ scripts/loadtest-generators.sh off                                     # right a
 - A replayed callback changes nothing.
 - On an account without an IPN (Rasel's pre-KYC sandbox panel has no IPN field), a payment whose browser never comes back is settled only by reconciliation (every few minutes) or an admin re-check.
 
-**Changing the fee or the registration window:** `PUT /admin/settings/:key` with the value the form showed as `expected` (409 if someone changed it meanwhile); the fee needs a reason. Payments already started keep their amount.
+**Changing the fee or the registration window:** on /admin/settings, "Change the fee" and "Change the dates" (Bangladesh time; an empty date is no limit). Both send `PUT /admin/settings/:key` with the value the form showed as `expected` (409 if someone changed it meanwhile); the fee needs a reason. Payments already started keep their amount. Registration takes payments only while it is open **and** inside the dates.
 
 ## 12. Email (Amazon SES)
 
@@ -620,9 +620,9 @@ The `worker` service sends; the API only queues. Locally every email goes to Mai
 
 **Failed emails:** `$DC logs worker | grep 'email attempt failed'` shows kind, job id, attempt and the SES error name (never the address). Each job is tried 8 times over about 2 hours; failed jobs are kept 3 days. Users can always ask for the email again (resend verification, forgot password).
 
-## 13. Admin accounts (create-admin CLI)
+## 13. Staff accounts: admin, manager, jury (create-admin CLI)
 
-There is no sign-up for admins and the web never accepts a role, so an operator creates every admin from the command line, at a terminal. The password is typed at a hidden prompt, twice. It is never an argument, an environment variable or a log line.
+There is no sign-up for staff and the web never accepts a role, so an operator creates every admin, manager and jury account from the command line, at a terminal. `--role admin|manager|jury` picks the role; without it the account is an admin. The password is typed at a hidden prompt, twice. It is never an argument, an environment variable or a log line.
 
 ```bash
 # VPS. The runtime api image has no tsx (its src/ cannot run), so this runs the compiled CLI from dist/.
@@ -632,20 +632,25 @@ $DC run --rm --no-deps api node dist/cli/create-admin.js --email ops@example.org
 #   Repeat the password:   <- the same again; nothing shows
 #   Admin created: <id>    <- the new user id, nothing else
 
+# A judge for the video round, or a manager: the same command with --role (prints "Jury created: <id>")
+$DC run --rm --no-deps api node dist/cli/create-admin.js --email judge@example.org --name "A Judge" --role jury
+$DC run --rm --no-deps api node dist/cli/create-admin.js --email manager@example.org --name "A Manager" --role manager
+
 # Check the audit row (the SQL goes through stdin, hence -T here)
 $DC exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
-select created_at, entity_id, meta from audit_logs where action = 'admin.created' order by created_at desc limit 5;
+select created_at, action, entity_id, meta from audit_logs where action in ('admin.created', 'staff.created') order by created_at desc limit 5;
 SQL
 
 # Local (uses apps/api/.env; on Windows run it in PowerShell or Windows Terminal)
 pnpm --filter @sirat/api admin:create --email ops@example.org --name "Ops Admin"
 ```
 
-- The password must pass the same policy as everyone's (8–128 characters, not on the common-passwords list) and is hashed with argon2id. The account gets role admin and a verified email (no verification email). An `admin.created` audit row records it (`meta.via = cli`). The CLI prints only the new user id.
+- The password must pass the same policy as everyone's (8–128 characters, not on the common-passwords list) and is hashed with argon2id. The account gets the chosen staff role and a verified email (no verification email). An `admin.created` audit row (or `staff.created` for a manager or judge) records it (`meta = { via: cli, role }`). A manager must enrol two-factor login at the first sign-in while the requirement is on (§22); a judge needs no second factor. The CLI prints only the new user id.
 - An email that already has an account is refused and nothing changes: the CLI never promotes, edits or resets an existing account.
 - Without a terminal (for example with `-T`) it stops at once with exit code 2. `--password-stdin` (first line of piped stdin) exists for the automated tests only: a piped password usually ends up in shell history.
-- Exit codes: 0 created, 1 refused (password policy, existing email, invalid email or name), 2 usage (any `--password` argument, no terminal), 130 cancelled (Ctrl+C).
-- Blocking an admin or changing a role: not built yet (admin features, later in Phase A).
+- Exit codes: 0 created, 1 refused (password policy, existing email, invalid email or name), 2 usage (any `--password` argument, a role other than admin/manager/jury, no terminal), 130 cancelled (Ctrl+C).
+- **Blocking an account** (a student, ambassador, judge or manager): on /admin/users open the account, "Block account", write the reason. It is signed out everywhere at once and cannot sign in until "Unblock account". Both are audited (`user.blocked`, `user.unblocked`). An admin cannot block their own account or another admin.
+- **Removing an admin**, or changing a role: not in the web. Ask the owner first; it is a reviewed SQL change on the server (an audit row by hand).
 
 ## 14. Students list export (admin CSV)
 
@@ -827,7 +832,7 @@ SQL
 ## 21. Video round and jury (core C6b)
 
 - **Students** send their video link on "My round" (`/dashboard/round`) while the video round is open: an https link to YouTube or Google Drive only. They can change it until the close; after the close it stays.
-- **Judges** are jury-role accounts (created like the other staff accounts). On `/admin/rounds`, an admin opens the video round's "Jury" dialog, picks a judge and ticks the categories. Removing a judge (for example a wrong or compromised account) keeps their scores in the history but takes them out of every entry's score at once; an entry with no other score is "to score" again.
+- **Judges** are jury-role accounts, created by the operator with `create-admin --role jury` (§13). On `/admin/rounds`, an admin opens the video round's "Jury" dialog, picks a judge and ticks the categories. Removing a judge (for example a wrong or compromised account) keeps their scores in the history but takes them out of every entry's score at once; an entry with no other score is "to score" again.
 - **Scoring starts when the round closes.** A judge sees "To score" and "Scored" on `/admin/jury`, with entry numbers only (no names). Every criterion gets 0–10; the total is out of 100. Scoring an entry again adds a new score: the judge's latest one counts, and the entry's score is the average of the judges' latest totals.
 - **Before promoting from the video round** (§20), every sent video needs at least one score ("Some sent videos have no jury score yet"). Once a category is promoted, its entries take no more scores.
 - **"Link not allowed"** on the jury page means the stored link is not on the allow-list. The server refuses such links, so this should not happen; report it rather than opening the link.

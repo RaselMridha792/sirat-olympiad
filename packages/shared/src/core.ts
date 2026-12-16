@@ -34,6 +34,22 @@ export interface GradeCorrectionRequest {
 }
 
 /** Refusal codes in ApiError.details for the profile and the grade correction (06-API "Student profile"). */
+/**
+ * An admin blocks or unblocks an account (06-API "Admin students list", block): a reason is required and audited;
+ * blocking ends every session at once. `self`: never your own account; `admin_target`: never another admin (an
+ * admin is removed by the operator, RUNBOOK §13).
+ */
+export const USER_BLOCK_REFUSALS = ['self', 'admin_target'] as const;
+export type UserBlockRefusal = (typeof USER_BLOCK_REFUSALS)[number];
+export const USER_BLOCK_REASON = { min: 3, max: 200 } as const;
+export interface UserBlockResult {
+  blocked: boolean;
+  /** False when the account already was in that state (nothing written, no audit row). */
+  changed: boolean;
+  /** Sessions that were still active and are now ended (0 for an unblock). */
+  sessionsEnded: number;
+}
+
 export const PROFILE_REFUSALS = [
   'nothing_to_update',
   'has_attempt',
