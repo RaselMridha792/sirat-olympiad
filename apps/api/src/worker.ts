@@ -25,7 +25,7 @@ import { ReceiptPdfWorkerModule } from './modules/payments/receipt/receipt-pdf.w
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true, validate: validateWorkerEnv }),
-    LoggerModule.forRoot({ pinoHttp: pinoHttpOptions() }),
+    LoggerModule.forRoot({ pinoHttp: pinoHttpOptions(process.env, 'worker') }),
     NotificationsWorkerModule,
     ExamWorkerModule,
     PaymentsWorkerModule,

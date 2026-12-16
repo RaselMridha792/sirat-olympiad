@@ -130,6 +130,12 @@ scripts/monitor.sh --dry-run       # the server checks now: the host facts, and 
 cat /var/lib/sirat/monitor-state.json   # the checks' state kept between runs (levels and when they last alerted)
 ```
 
+**Error tracking** (RULEBOOK §12): off until `SENTRY_DSN` is set in `.env` (a Sentry-compatible DSN: Sentry, or a self-hosted GlitchTip). Then every error-level log line of the API and the worker is also sent there, under `SENTRY_ENVIRONMENT` (blank: `NODE_ENV`) and the deployed SHA as the release.
+- **What leaves the server:** the error's name, its stack frames, the log's own fixed message, the method, the route with its values taken out (`/api/payments/:id/receipt`), a Prisma code and its column names, a job id. Never the error's message, a body, a header, a cookie, a query string or who the user was (`apps/api/src/common/error-tracking`).
+- **Limits:** at most 20 events a minute per process, and the same error once per 5 minutes; a database outage sends one event, not thousands. The logs keep everything as before.
+- **To switch it on or change it:** set the DSN in `.env`, then restart the app services (`$DC up -d --no-deps --no-build api worker`). A malformed DSN stops the boot with the setting's name.
+- **Not covered yet:** the web (Next server and browser errors); the logs and the 5xx alert cover it meanwhile.
+
 **Server checks (L11):**
 - **Schedule** (cron, set up by L12): `scripts/monitor.sh` every 5 minutes, and `scripts/monitor.sh --digest` at 08:00 Asia/Dhaka.
 - **Configuration:** `.env.monitor` in the clone (git-ignored, `chmod 600`; names in `infra/monitor/monitor.env.example`): the compose project, the env files (the VPS adds `/var/lib/sirat/release.env`) and the heartbeat URL.

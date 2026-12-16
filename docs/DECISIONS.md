@@ -2,6 +2,13 @@
 
 One short entry per non-obvious technical or product decision. Newest first. Format: date · decision · why · who.
 
+## 2026-12-16 — Error tracking without a Sentry SDK (RULEBOOK §12; Claude, handling the project for Rasel; Rasel's go of 16 Dec)
+
+1. **What:** with `SENTRY_DSN` set, every error-level log entry of the API and the worker is also posted to a Sentry-compatible server (the documented envelope endpoint: Sentry, or a self-hosted GlitchTip). Blank: off, nothing changes. A pino `logMethod` hook does it, so the exception filter's "unhandled error" and every worker's job errors are covered with no change to them.
+2. **Why no SDK:** a Sentry SDK collects the error message, request bodies, headers, cookies, local variables and breadcrumbs by default, and `@sentry/node` now brings OpenTelemetry and bundler plugins. This project never lets an error message out of the process (Prisma messages carry every query argument: `errorLogFields`). So the event is built from the log entry's already-safe fields only, picked by name: the error's name and stack frames, the log's own fixed message, the method, the route with its values taken out, a Prisma code and column names, a job id. No dependency is added.
+3. **Never in the way:** fire-and-forget with a 3 s timeout, every failure swallowed; at most 20 events a minute per process and each distinct error once per 5 minutes, so an outage sends one event, not thousands.
+4. **Still open (owner):** which tracker receives them (LAUNCH-PLAN §2's default is self-hosted; GlitchTip is the light, Sentry-compatible choice), and the web side (Next server and browser), which can reuse the same envelope code.
+
 ## 2026-12-16 — Payment history and the receipt PDF (S13; Claude, handling the project for Rasel; Rasel's go of 16 Dec)
 
 1. **The page:** /dashboard/payments lists `GET /payments/mine` (it existed; no page used it) with each payment's real status from its row, never an assumed "paid" (the old site's bug). A payment carries the account only once it is paid (pay-then-register), so the list is usually one paid payment, plus a second one when someone paid twice.
