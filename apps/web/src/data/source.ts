@@ -8,6 +8,7 @@ import type {
   AdminCertificateTemplateQuery,
   AdminCertificateTemplateRow,
   MyCertificate,
+  MyPayment,
   AdminRound,
   AdminRoundJury,
   JuryEntryQuery,
@@ -110,6 +111,8 @@ export interface DataSource {
     getMyRound(): Promise<MyRound | null>;
     /** GET /certificates/mine (the own certificates, revoked ones marked) */
     listMyCertificates(): Promise<MyCertificate[]>;
+    /** GET /payments/mine?page=&pageSize= (the own payments, newest first, with their real status; S13) */
+    listMyPayments(query: PageQuery): Promise<Paginated<MyPayment>>;
     /** GET /book (the free book's title and cover) */
     getBook(): Promise<BookInfo>;
     /** GET /book-order/me (eligible, and the student's own order) */

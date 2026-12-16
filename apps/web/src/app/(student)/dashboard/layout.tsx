@@ -6,6 +6,7 @@ import {
   IdCard,
   Medal,
   Megaphone,
+  Receipt,
   Trophy,
   User,
   Users,
@@ -26,8 +27,7 @@ import { requireArea } from '@/lib/session';
 /**
  * Student dashboard frame (old dashboard/layout.js + Sidebar.jsx + Dashboard.jsx): navy sidebar and
  * navy top bar with the language switch and the user chip. Links are filtered by role (lib/access.ts)
- * only to hide them; each page checks access itself and the API guards each route. Certificates and
- * payments are not built yet, so hidden.
+ * only to hide them; each page checks access itself and the API guards each route.
  */
 export default async function StudentLayout({ children }: { children: React.ReactNode }) {
   const [user, { locale, m }, { m: c }] = await Promise.all([
@@ -60,6 +60,11 @@ export default async function StudentLayout({ children }: { children: React.Reac
       href: '/dashboard/certificates',
       label: m.nav.certificates,
       icon: <Medal size={20} aria-hidden />,
+    },
+    {
+      href: '/dashboard/payments',
+      label: m.nav.payments,
+      icon: <Receipt size={20} aria-hidden />,
     },
     { href: '/dashboard/team', label: m.nav.team, icon: <UsersRound size={20} aria-hidden /> },
     ...(canOpen('/dashboard/ambassador', user.role)

@@ -2,6 +2,7 @@
  * Registration form constants and error codes shared by the API and the web (docs/plans/PAYMENTS-PLAN.md 6.1).
  * The API refuses anything outside these lists; the web shows them as choices.
  */
+import type { AdmitCardPdfStatus } from './core';
 import type { PageQuery } from './dashboard';
 import type { Category, PaymentStatus } from './index';
 
@@ -249,6 +250,39 @@ export type MyRegistration =
         paidAt: string | null;
       };
     };
+
+/**
+ * GET /payments/mine (S13): one of the logged-in user's own payments, newest first, with its real status. A payment
+ * carries the account only once it is paid (pay-then-register), so the list is usually the one paid payment, plus a
+ * second one when the student paid twice.
+ */
+export interface MyPayment {
+  id: string;
+  invoiceNumber: string;
+  amountMinor: number;
+  currency: string;
+  status: PaymentStatus;
+  createdAt: string;
+  paidAt: string | null;
+}
+
+/** The payment receipt PDF's refusals (S13): the codes in an error answer's `details`. */
+export const PAYMENT_RECEIPT_REFUSALS = [
+  /** Only a paid payment has a receipt (409): never one that failed, expired or was refunded. */
+  'not_paid',
+  /** Not made yet, expired, or made from details that have changed since (404; ask again). */
+  'pdf_not_ready',
+  /** The queue or the cache Redis is down (503). */
+  'pdf_unavailable',
+] as const;
+export type PaymentReceiptRefusal = (typeof PAYMENT_RECEIPT_REFUSALS)[number];
+
+/**
+ * POST /payments/:id/receipt {locale} (S13): the worker renders the receipt of the caller's own paid payment and
+ * keeps it 3 minutes. `ready`: GET /payments/:id/receipt?locale= returns it now; `pending`: ask GET again shortly.
+ * The same languages and answers as the admit card PDF.
+ */
+export type PaymentReceiptStatus = AdmitCardPdfStatus;
 
 /** Review reasons the settlement and the verify job set on a payment (RUNBOOK §11 says what to do with each). */
 export const PAYMENT_REVIEW_REASONS = [

@@ -2,6 +2,14 @@
 
 One short entry per non-obvious technical or product decision. Newest first. Format: date · decision · why · who.
 
+## 2026-12-16 — Payment history and the receipt PDF (S13; Claude, handling the project for Rasel; Rasel's go of 16 Dec)
+
+1. **The page:** /dashboard/payments lists `GET /payments/mine` (it existed; no page used it) with each payment's real status from its row, never an assumed "paid" (the old site's bug). A payment carries the account only once it is paid (pay-then-register), so the list is usually one paid payment, plus a second one when someone paid twice.
+2. **The receipt:** `POST`/`GET /payments/:id/receipt`, the admit card and certificate PDFs' pattern on the same renderer: its own queue (`receipt-pdf`), the worker renders, the file waits 3 minutes in the cache Redis under a version hash and is served only while the payment and the name still match. Owner only (re-read; another user's payment is the same 404 as an unknown id), paid only (409 `not_paid`).
+3. **What it prints:** the name (the account's, as it is now), the invoice, PayStation's transaction ID, the time in Dhaka and the amount with any discount. **Never** the participant ID, the email or the phone: a receipt is the paper people forward, and the ID with the email is a login.
+4. **"Test payment":** any payment whose `gateway_env` is not `live` (sandbox, fake, demo) says so in a box on the receipt, so a sandbox receipt from the VPS can never pass for a real one.
+5. **Why not render on the API:** the same reason as #45. A render is CPU work in one Node thread, and the API replicas must stay free for the exam path.
+
 ## 2026-12-16 — The certificate PDF (core C2; finished from core's work in progress, Rasel's go of 16 Dec)
 
 1. **The admit card PDF's design, reused:** the same HarfBuzz renderer and fonts (#45), the same request-then-poll API (`POST`/`GET /certificates/:id/pdf`), the same job rules (`pdf-jobs.ts`, now shared: 3 attempts, backoff from 2 s, one job per user, item, language and minute, failed jobs kept 7 days for ops-check) and the same 180 s file in the cache Redis. One renderer and one pattern to review, not two.
