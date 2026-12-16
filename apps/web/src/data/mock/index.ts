@@ -65,6 +65,7 @@ import {
   type MockWorld,
 } from './fixtures.ts';
 import { auditMatches, mockAudit } from './audit.ts';
+import { mockTrafficSources } from './traffic.ts';
 import { withLeakCanaries } from './leak.ts';
 import { emptyPage, matches, paginate } from './paging.ts';
 
@@ -847,6 +848,12 @@ export function createMockSource(state: MockState | null): DataSource {
     },
 
     admin: {
+      getTrafficSources: (query) =>
+        run(
+          () => mockTrafficSources(query),
+          () => mockTrafficSources(query, true),
+        ),
+
       getStats: () =>
         run(
           () => {

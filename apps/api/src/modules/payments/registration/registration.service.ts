@@ -31,6 +31,7 @@ import {
   type RegistrationErrorCode,
   type RegistrationState,
   type ResumeRegistrationResult,
+  type Utm,
 } from '@sirat/shared';
 import type Redis from 'ioredis';
 import { withTimeout } from '../../../common/with-timeout';
@@ -183,6 +184,7 @@ export class RegistrationService {
   async start(
     dto: StartRegistrationDto,
     browserToken: string | null,
+    utm: Utm | null = null,
     now = new Date(),
   ): Promise<StartResponse & { token: string | null }> {
     const settings = await readRegistrationSettings(this.prisma);
@@ -229,6 +231,7 @@ export class RegistrationService {
     const { attempt, payment } = await this.createAttempt(dto, {
       referredById: promo.referredById,
       discountCodeId: promo.discountCodeId,
+      utm,
       token,
       settings,
       config,
@@ -690,6 +693,7 @@ export class RegistrationService {
     ctx: {
       referredById: string | null;
       discountCodeId: string | null;
+      utm: Utm | null;
       token: string;
       settings: RegistrationSettings;
       config: EnabledConfig;
@@ -738,6 +742,9 @@ export class RegistrationService {
               startRequestId: dto.startRequestId,
               resumeTokenHash: hashResumeToken(ctx.token),
               referredById: ctx.referredById,
+              utmSource: ctx.utm?.source ?? null,
+              utmMedium: ctx.utm?.medium ?? null,
+              utmCampaign: ctx.utm?.campaign ?? null,
               // The price snapshot: retry and resume reuse it (DECISIONS "Discount codes").
               listAmountMinor: price.listAmountMinor,
               discountMinor: price.discountMinor,

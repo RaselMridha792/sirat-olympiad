@@ -11,6 +11,7 @@ import { studentExams } from './exams.ts';
 import { studentHome } from './home.ts';
 import { adminLeaderboard, leaderboard } from './leaderboard.ts';
 import { adminPayments, studentPayments } from './payments.ts';
+import { adminTraffic } from './traffic.ts';
 import { adminDiscountCodes } from './discount-codes.ts';
 import { studentProfile } from './profile.ts';
 import type { ApiGet } from './request.ts';
@@ -62,6 +63,7 @@ export function createHttpSource(get: ApiGet): DataSource {
       ...adminDemo(get),
       ...adminBook(get),
       ...adminStats(get),
+      ...adminTraffic(get),
       ...adminAudit(get),
       ...adminTasks(get),
       ...adminTeams(get),
