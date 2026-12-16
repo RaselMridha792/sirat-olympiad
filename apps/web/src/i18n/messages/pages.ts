@@ -69,7 +69,7 @@ export const pagesMessages = defineMessages({
         items: [
           {
             title: 'Fill in the form',
-            text: 'Your name, mobile number, email, district, institution, type of education and class, and a password you choose.',
+            text: 'Your name, mobile number, email, district, institution, type of education and class. There is no password: after payment you get a participant ID, and you sign in with it.',
           },
           {
             title: 'Pay the fee',
@@ -81,7 +81,7 @@ export const pagesMessages = defineMessages({
           },
           {
             title: 'Log in',
-            text: 'With your email and password. Your dashboard has your exams, results, the free book and your certificates.',
+            text: 'With your email and the participant ID on your admit card (it is also in your confirmation email). Your dashboard has your exams, results, the free book and your certificates.',
           },
         ],
       },
@@ -264,7 +264,7 @@ export const pagesMessages = defineMessages({
         items: [
           {
             title: 'ফরম পূরণ করুন',
-            text: 'আপনার নাম, মোবাইল নম্বর, ইমেইল, জেলা, শিক্ষাপ্রতিষ্ঠান, শিক্ষার ধরন ও শ্রেণি, আর নিজের বেছে নেওয়া একটি পাসওয়ার্ড।',
+            text: 'আপনার নাম, মোবাইল নম্বর, ইমেইল, জেলা, শিক্ষাপ্রতিষ্ঠান, শিক্ষার ধরন ও শ্রেণি। কোনো পাসওয়ার্ড লাগে না: পেমেন্টের পর আপনি একটি পার্টিসিপেন্ট আইডি পাবেন, সেটি দিয়েই লগইন করবেন।',
           },
           {
             title: 'ফি দিন',
@@ -276,7 +276,7 @@ export const pagesMessages = defineMessages({
           },
           {
             title: 'লগইন করুন',
-            text: 'ইমেইল আর পাসওয়ার্ড দিয়ে। ড্যাশবোর্ডে আপনার পরীক্ষা, ফলাফল, ফ্রি বই আর সার্টিফিকেট।',
+            text: 'ইমেইল আর প্রবেশপত্রে থাকা পার্টিসিপেন্ট আইডি দিয়ে (আইডিটি নিশ্চিতকরণ ইমেইলেও থাকে)। ড্যাশবোর্ডে আপনার পরীক্ষা, ফলাফল, ফ্রি বই আর সার্টিফিকেট।',
           },
         ],
       },
