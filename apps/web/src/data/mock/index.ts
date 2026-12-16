@@ -65,6 +65,7 @@ import {
   type MockWorld,
 } from './fixtures.ts';
 import { auditMatches, mockAudit } from './audit.ts';
+import { MOCK_RESOURCES, studentResources } from './resources.ts';
 import { withLeakCanaries } from './leak.ts';
 import { emptyPage, matches, paginate } from './paging.ts';
 
@@ -577,6 +578,12 @@ export function createMockSource(state: MockState | null): DataSource {
         run(
           () => paginate(announcementItems(getWorld()), query),
           () => emptyPage<AnnouncementItem>(query),
+        ),
+
+      listResources: (query) =>
+        run(
+          () => paginate(studentResources(getWorld().me.category), query),
+          () => emptyPage(query),
         ),
 
       getMyRound: () =>
@@ -1466,6 +1473,16 @@ export function createMockSource(state: MockState | null): DataSource {
               query,
             ),
           () => emptyPage<AdminAnnouncement>(query),
+        ),
+
+      listResources: (query) =>
+        run(
+          () =>
+            paginate(
+              MOCK_RESOURCES.filter((r) => !query.status || r.status === query.status),
+              query,
+            ),
+          () => emptyPage(query),
         ),
 
       listPayments: (query) =>

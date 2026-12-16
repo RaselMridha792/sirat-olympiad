@@ -4,6 +4,7 @@ import {
   Gift,
   Home,
   IdCard,
+  Library,
   Medal,
   Megaphone,
   Receipt,
@@ -54,6 +55,11 @@ export default async function StudentLayout({ children }: { children: React.Reac
       href: '/dashboard/announcements',
       label: m.nav.announcements,
       icon: <Megaphone size={20} aria-hidden />,
+    },
+    {
+      href: '/dashboard/resources',
+      label: m.nav.resources,
+      icon: <Library size={20} aria-hidden />,
     },
     { href: '/dashboard/round', label: m.nav.round, icon: <Flag size={20} aria-hidden /> },
     {

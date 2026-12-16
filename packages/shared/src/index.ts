@@ -85,3 +85,4 @@ export * from './core';
 export * from './demo';
 export * from './brand';
 export * from './certificate-templates';
+export * from './resources';

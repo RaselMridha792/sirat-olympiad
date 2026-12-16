@@ -19,6 +19,7 @@ export const PAGE_ROLES: ReadonlyArray<{ path: string; roles: readonly Role[] }>
   { path: '/admin/exams', roles: ['admin'] },
   { path: '/admin/ambassadors', roles: ['admin'] },
   { path: '/admin/announcements', roles: ['admin'] },
+  { path: '/admin/resources', roles: ['admin'] },
   { path: '/admin/payments', roles: ['admin'] },
   { path: '/admin/discount-codes', roles: ['admin'] },
   { path: '/admin/settings', roles: ['admin'] },
