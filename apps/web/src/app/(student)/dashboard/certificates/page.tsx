@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Medal } from 'lucide-react';
 import { Badge, Card, EmptyState, PageHeader } from '@sirat/ui';
+import { DownloadCertificatePdf } from '@/components/certificates/DownloadCertificatePdf';
 import { getData } from '@/data';
 import type { SearchParams } from '@/data/query';
 import { formatDate } from '@/i18n/format';
@@ -16,7 +17,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 /**
  * The student's certificates (core C6c-1, old dashboard/certificates): the award, the number, the check code with a
- * link to the public check. The PDF comes with C6c-2 (the owner approves its library first).
+ * link to the public check, and the PDF (core C2: made by the worker from the template version pinned at issue).
  */
 export default async function CertificatesPage({
   searchParams,
@@ -69,7 +70,16 @@ export default async function CertificatesPage({
                     {m.student.check}
                   </Link>
                 )}
-                <p className="mt-auto text-xs text-ink-muted">{m.student.pdfSoon}</p>
+                {c.revoked ? null : (
+                  <div className="mt-auto">
+                    <DownloadCertificatePdf
+                      certificateId={c.id}
+                      serial={c.serial}
+                      locale={locale}
+                      labels={m.student.pdf}
+                    />
+                  </div>
+                )}
               </Card>
             </li>
           ))}

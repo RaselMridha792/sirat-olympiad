@@ -1,5 +1,8 @@
 import { Module } from '@nestjs/common';
 import { CertificateIssuer } from './certificate-issuer';
+import { CertificatePdfReader } from './certificate-pdf-reader';
+import { CertificatePdfQueue } from './certificate-pdf.queue';
+import { CertificatePdfService } from './certificate-pdf.service';
 import {
   AdminCertificatesController,
   CertificateCheckController,
@@ -15,6 +18,13 @@ import { CertificatesService } from './certificates.service';
  */
 @Module({
   controllers: [MyCertificatesController, CertificateCheckController, AdminCertificatesController],
-  providers: [CertificatesService, CertificateIssuer, CertificatesQueue],
+  providers: [
+    CertificatesService,
+    CertificateIssuer,
+    CertificatesQueue,
+    CertificatePdfReader,
+    CertificatePdfQueue,
+    CertificatePdfService,
+  ],
 })
 export class CertificatesModule {}

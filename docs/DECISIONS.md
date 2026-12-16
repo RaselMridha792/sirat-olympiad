@@ -2,6 +2,13 @@
 
 One short entry per non-obvious technical or product decision. Newest first. Format: date · decision · why · who.
 
+## 2026-12-16 — The certificate PDF (core C2; finished from core's work in progress, Rasel's go of 16 Dec)
+
+1. **The admit card PDF's design, reused:** the same HarfBuzz renderer and fonts (#45), the same request-then-poll API (`POST`/`GET /certificates/:id/pdf`), the same job rules (`pdf-jobs.ts`, now shared: 3 attempts, backoff from 2 s, one job per user, item, language and minute, failed jobs kept 7 days for ops-check) and the same 180 s file in the cache Redis. One renderer and one pattern to review, not two.
+2. **The pinned version prints, never the active one:** the text and signatories come from `certificates.template_id` (exam's C1, DECISIONS 2026-11-11 "Certificate templates"), so a certificate printed again next year reads the same. No template at issue → the built-in default text. The file's version hashes the certificate, the template version and the signature images' sha256, so a changed name (the admin's correction) or a revoke makes the old file unservable at once.
+3. **Who:** the owner only (student or ambassador, re-read, unblocked); another user's certificate is the same 404 as an unknown id; a revoked one is 409 and is never rendered. The public check (`/verify/:code`) stays the way anyone confirms a printed certificate.
+4. **Web:** "Download PDF" on /dashboard/certificates (bn/en), with the admit card's poll loop; the "comes soon" note is gone.
+
 ## 2026-12-16 — Staff accounts from the CLI, and admins block accounts (Claude, handling the project for Rasel; Rasel's go of 16 Dec)
 
 1. **The gap:** judges and managers could not be created at all (`create-admin` made only admins, and no role change existed), so the video round's jury needed SQL by hand; and nothing could set `users.is_blocked`, which every service already checks (04-FEATURES M2, P0).

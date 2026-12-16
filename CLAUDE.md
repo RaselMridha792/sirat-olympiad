@@ -122,7 +122,6 @@ Local setup, fixtures and ports: `docs/RUNBOOK.md` section 0. The repo is public
 - Not built or not merged yet:
   - L8, the switch to `sirat_app` (A2's draft #3, waiting on Rasel's values), and the prelaunch check of its boot line;
   - L14 part 2 (k6 on the VPS: exam's login surge, then the numbers to A2; since #39 the student login has no argon2);
-  - the certificate PDF (C2, in progress), the admit card PDF (#45, open) and the C1 web pages;
   - payments' P2: the registration form without a password. It brings the reverse CHECK; exam's demo-user change goes in before or with it;
   - the legal texts: the client's review of #2's drafts;
   - the public site (Phase D): the pages exist with placeholder texts and wait for the design;

@@ -30,8 +30,8 @@ import { AdmitCardService } from './admit-card.service';
 export type AdmitCardPdfOutcome = 'stored' | 'skipped';
 
 /**
- * Worker side of the admit card PDF (the `worker` service, never an API replica), one render at a time (CPU work,
- * ~0.1 s). Idempotent: it reads the card as it is now, renders it (the same card gives the same bytes) and writes
+ * Worker side of the admit card PDF (the `worker` service, never an API replica), ADMIT_CARD_PDF_CONCURRENCY renders
+ * at a time (default 2; CPU work, ~0.1 s each). Idempotent: it reads the card as it is now, renders it (the same card gives the same bytes) and writes
  * the version and the file to one key in a single MULTI, so a re-run or a retry overwrites safely. A user who is no
  * longer registered, blocked or not a student is skipped, not retried. Logs the job id and the size only. Any
  * other error is logged here (errorLogFields) and rethrown with its NAME only, so BullMQ never keeps a library's
@@ -59,7 +59,7 @@ export class AdmitCardPdfWorker implements OnModuleInit, OnApplicationShutdown {
       (job) => this.process(job),
       {
         connection: this.connection,
-        concurrency: 1,
+        concurrency: this.config.get('ADMIT_CARD_PDF_CONCURRENCY', { infer: true }) ?? 2,
       },
     );
     this.worker.on('failed', (job, err) =>

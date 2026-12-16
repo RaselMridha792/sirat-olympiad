@@ -20,7 +20,14 @@ export const certificatesMessages = defineMessages({
       code: 'Check code',
       issued: (date: string) => `Issued ${date}`,
       check: 'Check it online',
-      pdfSoon: 'The PDF to download and print comes soon.',
+      pdf: {
+        button: 'Download PDF',
+        preparing: 'Preparing the PDF…',
+        done: 'The PDF is saved to your downloads.',
+        hint: 'A4, ready to print. Anyone can check it with the code above.',
+        slow: 'The PDF is taking longer than usual. Try again in a minute.',
+        failed: 'The PDF could not be made. Try again.',
+      },
       revoked: 'Revoked',
     },
     admin: {
@@ -90,6 +97,9 @@ export const certificatesMessages = defineMessages({
       queue_unavailable: 'The background queue does not answer. Try again in a minute.',
       demo_round:
         'This is a demo round: its certificates come with the demo data and are never issued here.',
+      revoked: 'This certificate is revoked, so it cannot be printed.',
+      pdf_not_ready: 'The PDF is not ready yet. Try again in a moment.',
+      pdf_unavailable: 'The PDF cannot be made right now. Try again in a minute.',
       notFound: 'This no longer exists.',
       limit: 'Too many requests. Wait a moment and try again.',
       invalid: 'Check what you entered.',
@@ -114,7 +124,14 @@ export const certificatesMessages = defineMessages({
       code: 'যাচাই কোড',
       issued: (date: string) => `${date}-এ দেওয়া`,
       check: 'অনলাইনে যাচাই করুন',
-      pdfSoon: 'ডাউনলোড ও প্রিন্টের জন্য PDF শিগগিরই আসছে।',
+      pdf: {
+        button: 'PDF ডাউনলোড করুন',
+        preparing: 'PDF তৈরি হচ্ছে…',
+        done: 'PDF আপনার ডাউনলোডে সংরক্ষণ হয়েছে।',
+        hint: 'A4, প্রিন্টের জন্য তৈরি। ওপরের কোড দিয়ে যে কেউ এটি যাচাই করতে পারবে।',
+        slow: 'PDF তৈরিতে স্বাভাবিকের চেয়ে বেশি সময় লাগছে। এক মিনিট পরে আবার চেষ্টা করুন।',
+        failed: 'PDF তৈরি করা যায়নি। আবার চেষ্টা করুন।',
+      },
       revoked: 'বাতিল',
     },
     admin: {
@@ -183,6 +200,9 @@ export const certificatesMessages = defineMessages({
       queue_unavailable: 'পেছনের কাজের সারি সাড়া দিচ্ছে না। এক মিনিট পরে আবার চেষ্টা করুন।',
       demo_round:
         'এটি ডেমো রাউন্ড: এর সার্টিফিকেট ডেমো ডেটার সাথে আসে, এখান থেকে কখনো দেওয়া হয় না।',
+      revoked: 'এই সার্টিফিকেট বাতিল করা হয়েছে, তাই প্রিন্ট করা যাবে না।',
+      pdf_not_ready: 'PDF এখনো তৈরি হয়নি। একটু পরে আবার চেষ্টা করুন।',
+      pdf_unavailable: 'এই মুহূর্তে PDF তৈরি করা যাচ্ছে না। এক মিনিট পরে আবার চেষ্টা করুন।',
       notFound: 'এটি আর নেই।',
       limit: 'অনেক বেশি অনুরোধ। একটু অপেক্ষা করে আবার চেষ্টা করুন।',
       invalid: 'যা লিখেছেন তা দেখে নিন।',

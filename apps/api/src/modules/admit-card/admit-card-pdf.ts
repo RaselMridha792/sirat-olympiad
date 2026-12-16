@@ -4,24 +4,12 @@ import {
   formatParticipantId,
   SITE_NAME,
 } from '@sirat/shared';
-import { type RGB, rgb } from 'pdf-lib';
 import { MARK_IMAGE, readAsset } from '../pdf/pdf-assets';
+import { PDF_COLORS as COLOR } from '../pdf/pdf-colors';
 import { A4, ShapedPdf, type TextStyle } from '../pdf/shaped-pdf';
 import { ADMIT_CARD_PDF_TEXTS } from './admit-card-pdf.texts';
 
 const TIME_ZONE = 'Asia/Dhaka';
-
-/** packages/ui/src/styles/tokens.css: primary (green-600/700/50), ink, ink-muted, line, warning-soft/-strong. */
-const COLOR = {
-  ink: hex('#0f172a'),
-  muted: hex('#475569'),
-  line: hex('#e2e8f0'),
-  primary: hex('#007a48'),
-  primaryStrong: hex('#00623b'),
-  primarySoft: hex('#eaf6f0'),
-  warningSoft: hex('#fef3c7'),
-  warningStrong: hex('#92400e'),
-};
 
 const MARGIN = 48;
 const WIDTH = A4.width - 2 * MARGIN;
@@ -157,7 +145,7 @@ export async function renderAdmitCardPdf(
     const row = fields.slice(i, i + 2).map((field) => ({
       field,
       // A long name wraps (at most 3 lines, then it shrinks to fit them).
-      lines: wrapFitted(pdf, field.value, COLUMN, valueStyle, 3),
+      lines: pdf.fitLines(field.value, COLUMN, valueStyle, 3),
     }));
     let rowHeight = 0;
     row.forEach(({ field, lines }, column) => {
@@ -165,7 +153,7 @@ export async function renderAdmitCardPdf(
       let at = y + 10;
       pdf.text(field.label, x, top(at), labelStyle);
       at += 6;
-      for (const text of lines.texts) {
+      for (const text of lines.lines) {
         at += lines.size + 4;
         pdf.text(text, x, top(at), { ...valueStyle, size: lines.size });
       }
@@ -222,29 +210,4 @@ export async function renderAdmitCardPdf(
   pdf.text(site, MARGIN, top(footerY), { size: 9, color: COLOR.muted });
 
   return pdf.save();
-}
-
-/**
- * Wraps to at most `maxLines` lines, shrinking the size until it fits them; at 8 pt it keeps every line it needs
- * (nothing of a name is ever cut).
- */
-function wrapFitted(
-  pdf: ShapedPdf,
-  text: string,
-  width: number,
-  style: TextStyle,
-  maxLines: number,
-): { texts: string[]; size: number } {
-  for (let size = style.size; size >= 8; size -= 0.5) {
-    const texts = pdf.wrap(text, width, { ...style, size });
-    if (texts.length <= maxLines && texts.every((t) => pdf.measure(t, { ...style, size }) <= width))
-      return { texts, size };
-  }
-  const size = 8;
-  return { texts: pdf.wrap(text, width, { ...style, size }), size };
-}
-
-function hex(value: string): RGB {
-  const n = Number.parseInt(value.slice(1), 16);
-  return rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255);
 }
