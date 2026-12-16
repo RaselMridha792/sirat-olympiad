@@ -1,12 +1,13 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import type { Prisma, Role } from '@prisma/client';
 import {
   ADMIN_USER_EXPORT,
   normalizeBdMobile,
@@ -14,10 +15,13 @@ import {
   type AdminUserFilters,
   type AdminUserRow,
   type Paginated,
+  type UserBlockRefusal,
+  type UserBlockResult,
 } from '@sirat/shared';
 import { errorLogFields } from '../../common/all-exceptions.filter';
 import { CSV_BOM, csvRow, dhakaDateTime } from '../../common/csv';
 import { PrismaService } from '../../prisma/prisma.service';
+import { endSessionsOf } from '../auth/end-sessions';
 
 export interface Actor {
   id: string;
@@ -198,13 +202,15 @@ function exportRow(u: ExportData): string {
   ]);
 }
 
+const refuseBlock = (code: UserBlockRefusal) => new ConflictException([code]);
+
 export interface UsersExport {
   rowCount: number;
   filename: string;
   chunks: AsyncIterable<string>;
 }
 
-/** The admin students list: read only, admins only (06-API "Admin students list"; core plan section 2). */
+/** The admin students list (read) and the block/unblock write, admins only (06-API "Admin students list"). */
 @Injectable()
 export class AdminUsersService {
   private readonly logger = new Logger(AdminUsersService.name);
@@ -324,6 +330,48 @@ export class AdminUsersService {
       const last = batch[batch.length - 1]!;
       after = { createdAt: last.createdAt, id: last.id };
     }
+  }
+
+  /**
+   * Blocks or unblocks an account (06-API "Admin students list", block). One transaction: re-reads the acting admin,
+   * locks the target row, writes the flag, ends every session on a block (A2's endSessionsOf: refresh fails at once;
+   * issued access tokens run out with their 15 min, and every write and /auth/me re-read the flag), and writes the
+   * audit row with the reason. Never the admin's own account, never another admin (409). The same state again is 200
+   * with `changed: false` and writes nothing.
+   */
+  async setBlocked(
+    id: string,
+    blocked: boolean,
+    reason: string,
+    actor: Actor,
+  ): Promise<UserBlockResult> {
+    return this.prisma.$transaction(async (tx) => {
+      const admin = await tx.user.findUnique({
+        where: { id: actor.id },
+        select: { role: true, isBlocked: true },
+      });
+      if (!admin || admin.role !== 'admin' || admin.isBlocked)
+        throw new ForbiddenException('Forbidden resource');
+      if (id === actor.id) throw refuseBlock('self');
+      const [target] = await tx.$queryRaw<{ role: Role; is_blocked: boolean }[]>`
+        SELECT "role", "is_blocked" FROM "users" WHERE "id" = ${id}::uuid FOR UPDATE`;
+      if (!target) throw new NotFoundException('User not found');
+      if (target.role === 'admin') throw refuseBlock('admin_target');
+      if (target.is_blocked === blocked) return { blocked, changed: false, sessionsEnded: 0 };
+      await tx.user.update({ where: { id }, data: { isBlocked: blocked } });
+      const sessionsEnded = blocked ? await endSessionsOf(tx, id) : 0;
+      await tx.auditLog.create({
+        data: {
+          action: blocked ? 'user.blocked' : 'user.unblocked',
+          actorId: actor.id,
+          ip: actor.ip,
+          entityType: 'user',
+          entityId: id,
+          meta: { reason, role: target.role, sessionsEnded },
+        },
+      });
+      return { blocked, changed: true, sessionsEnded };
+    });
   }
 
   /** Roles come from the token (15 min); every call re-reads them, so a demoted or blocked admin stops at once. */

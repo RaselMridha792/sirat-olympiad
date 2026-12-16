@@ -1,4 +1,11 @@
-import { ADMIN_USER_EXPORT, CATEGORIES, ROLES, type Category, type Role } from '@sirat/shared';
+import {
+  ADMIN_USER_EXPORT,
+  CATEGORIES,
+  ROLES,
+  USER_BLOCK_REASON,
+  type Category,
+  type Role,
+} from '@sirat/shared';
 import { Transform, Type } from 'class-transformer';
 import {
   IsBoolean,
@@ -19,6 +26,14 @@ const trim = ({ value }: { value: unknown }): unknown =>
 /** Query strings carry booleans as text; a JSON body carries real ones. Anything else fails @IsBoolean. */
 const toBoolean = ({ value }: { value: unknown }): unknown =>
   value === 'true' ? true : value === 'false' ? false : value;
+
+/** Why an account is blocked or unblocked (audited). */
+export class BlockUserDto {
+  @Transform(trim)
+  @IsString()
+  @Length(USER_BLOCK_REASON.min, USER_BLOCK_REASON.max)
+  reason!: string;
+}
 
 /** The filters of the students list, shared by the list (query string) and the export (JSON body). */
 export class AdminUserFiltersDto {
