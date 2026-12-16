@@ -48,6 +48,7 @@ One short entry per non-obvious technical or product decision. Newest first. For
 5. **Left to others:**
    - `restore.sh` is L7's (exam): on a fresh cluster, `runtime-role.ts --ensure` runs before `pg_restore`, and the migrate job runs after it.
    - On the shared dev stack the switch needs one window that the lead and Rasel pick, after the first stack turn since L2 has given the role its login. First every root `.env` gets the value and every `apps/api/.env` `DATABASE_URL` through 16432 moves to `sirat_app` (or the owner on 15432); then `$DCD up -d --no-deps pgbouncer` comes last. Apps with L8 already work through the old PgBouncer (checked), so nothing breaks before it (RUNBOOK section 0).
+
 ## 2026-11-11 — Certificate templates and the manual issue (exam C1, moved from core; the lead's approval, core's caps)
 
 1. **What:** an admin keeps one template per certificate type (participation, promotion, winner): a title and a body in English and Bangla, plain text with `{name}`, `{round}` and `{date}`, and up to 3 signatories (name and title in both languages, an optional signature image). One version per type is active. An admin can also issue one certificate to one student with a reason (`POST /admin/certificates/issue-one`), beside core's batch issue.
