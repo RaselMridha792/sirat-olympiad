@@ -15,6 +15,10 @@ onlyBuiltDependencies:
 overrides:
   # GHSA-q7qp-rjg7-q26m (DoS). @nestjs/platform-express 11.2.8 still pins multer 2.4.0.
   multer: ^2.5.0
+  # GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f; eslint still resolves a vulnerable 7.0.x.
+  cross-spawn: ^7.1.1
+  # GHSA-7589-6fvf-x4pw; Prisma config resolves the vulnerable 3.21.0.
+  effect: ^3.22.1
 auditConfig:
   ignoreGhsas:
     # deepmerge-ts 7.x (stack exhaustion on recursive input). Only used by the Prisma CLI config loader,

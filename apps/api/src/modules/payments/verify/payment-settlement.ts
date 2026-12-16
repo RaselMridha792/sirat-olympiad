@@ -57,7 +57,6 @@ type AttemptForm = {
   institution: string;
   educationType: string;
   gradeLevelId: string;
-  passwordHash: string;
 };
 
 const TX_OPTIONS = { maxWait: 5_000, timeout: 15_000 };
@@ -68,7 +67,7 @@ const TX_OPTIONS = { maxWait: 5_000, timeout: 15_000 };
  * `SELECT … FOR UPDATE`, so a callback, an IPN and a reconciliation run on the same payment make one transition.
  *
  * On paid, the attempt is consumed in the same transaction: an open attempt becomes the student's account (role
- * always student), its registration and the payment's user; the stored form, password hash included, is cleared.
+ * always student), its registration and the payment's user; the stored form is cleared.
  * Money taken always wins: when the account cannot be made (the email or phone got an account meanwhile), or the
  * attempt was already completed or abandoned, the payment is still paid, set aside for an admin with a reason, and a
  * critical alert goes out. Never a refund path (owner: no refund handling).
@@ -180,7 +179,9 @@ export class PaymentSettlement {
     const user = await tx.user.create({
       data: {
         email: attempt.email,
-        passwordHash: form.passwordHash,
+        // No password: students and ambassadors sign in with their email and participant ID (A2's login; the
+        // users_no_password_for_students CHECK). A hash an attempt from before P2 still carries is ignored.
+        passwordHash: null,
         name: attempt.name,
         phone: attempt.phone,
         district: form.district,
@@ -200,7 +201,7 @@ export class PaymentSettlement {
         status: RegistrationAttemptStatus.completed,
         userId: user.id,
         completedAt: now,
-        payload: Prisma.DbNull, // the password hash and the form are not kept (plan 4.3)
+        payload: Prisma.DbNull, // the form is not kept (plan 4.3)
       },
     });
     await tx.payment.update({ where: { id: locked.id }, data: { ...paid, userId: user.id } });
@@ -414,11 +415,7 @@ function formOf(attempt: PendingRegistration): AttemptForm | null {
   if (!p || typeof p !== 'object' || Array.isArray(p)) return null;
   const f = p as Record<string, unknown>;
   const str = (v: unknown) => typeof v === 'string' && v.length > 0;
-  return str(f.passwordHash) &&
-    str(f.district) &&
-    str(f.institution) &&
-    str(f.educationType) &&
-    str(f.gradeLevelId)
+  return str(f.district) && str(f.institution) && str(f.educationType) && str(f.gradeLevelId)
     ? (f as AttemptForm)
     : null;
 }

@@ -540,7 +540,10 @@ describe('access and the database rules', () => {
       expect((await call(env, 'GET', '/jury/rounds', s.cookie)).status).toBe(403);
     }
     const demoted = await sessionFor(env, prisma, { role: 'jury' });
-    await prisma.user.update({ where: { id: demoted.id }, data: { role: 'student' } });
+    await prisma.user.update({
+      where: { id: demoted.id },
+      data: { role: 'student', passwordHash: null },
+    });
     expect((await call(env, 'GET', '/jury/rounds', demoted.cookie)).status).toBe(403);
     const blocked = await sessionFor(env, prisma, { role: 'jury' });
     await prisma.user.update({ where: { id: blocked.id }, data: { isBlocked: true } });

@@ -311,7 +311,7 @@ describe('access', () => {
     const ambassador = await prisma.user.create({
       data: {
         email: `ambassador-x${randomUUID().slice(0, 6)}@demo.sirat.invalid`,
-        passwordHash: 'not-a-real-hash',
+        passwordHash: null,
         name: 'Demo Ambassador',
         role: 'ambassador',
         demoBatchId: batch.id,

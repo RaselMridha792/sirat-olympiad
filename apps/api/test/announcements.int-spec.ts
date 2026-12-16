@@ -291,7 +291,10 @@ describe('admin writes', () => {
       expect((await create({ title: 'Nope nope', body: 'x' }, other.cookie)).status).toBe(403);
     }
     const demoted = await sessionFor(env, prisma, { role: 'admin' });
-    await prisma.user.update({ where: { id: demoted.id }, data: { role: 'student' } });
+    await prisma.user.update({
+      where: { id: demoted.id },
+      data: { role: 'student', passwordHash: null },
+    });
     expect((await create({ title: 'Nope nope', body: 'x' }, demoted.cookie)).status).toBe(403);
     expect(
       (
