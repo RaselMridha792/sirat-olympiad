@@ -14,11 +14,13 @@ import { DemoWorkerModule } from './modules/demo/demo.worker';
 import { HousekeepingWorkerModule } from './modules/housekeeping/housekeeping.module';
 import { NotificationsWorkerModule } from './modules/notifications/notifications.module';
 import { PaymentsWorkerModule } from './modules/payments/payments.module';
+import { ReceiptPdfWorkerModule } from './modules/payments/receipt/receipt-pdf.worker';
 
 /**
  * Queue workers (02-SYSTEM-DESIGN): same image as the API, separate `worker` service, so job load never slows the
  * HTTP path. No HTTP server apart from the container health endpoint. Today: email, the exam engine, payment checks,
- * the nightly session cleanup, the ambassadors' referral points, certificates and their PDF, the admit card PDF and demo data.
+ * the nightly session cleanup, the ambassadors' referral points, certificates and their PDF, the admit card PDF, the payment
+ * receipt PDF and demo data.
  */
 @Module({
   imports: [
@@ -32,6 +34,7 @@ import { PaymentsWorkerModule } from './modules/payments/payments.module';
     CertificatesWorkerModule,
     AdmitCardPdfWorkerModule,
     CertificatePdfWorkerModule,
+    ReceiptPdfWorkerModule,
     DemoWorkerModule,
   ],
 })

@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   HttpCode,
   Param,
   ParseUUIDPipe,
@@ -9,15 +10,19 @@ import {
   Query,
   Req,
   Res,
+  StreamableFile,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Throttle } from '@nestjs/throttler';
 import { Type } from 'class-transformer';
 import { IsInt, IsOptional, Max, Min } from 'class-validator';
+import type { PaymentReceiptStatus } from '@sirat/shared';
 import type { Request, Response } from 'express';
 import type { EnvVars } from '../../../config/env';
 import type { AuthUser } from '../../auth/access-token.service';
-import { CurrentUser, Public } from '../../auth/auth.decorators';
+import { CurrentUser, Public, Roles } from '../../auth/auth.decorators';
+import { ReceiptPdfDto } from '../receipt/receipt-pdf.dto';
+import { ReceiptPdfService } from '../receipt/receipt-pdf.service';
 import { QuoteRegistrationDto, StartRegistrationDto } from './dto/start-registration.dto';
 import { RegistrationService, StartFailure } from './registration.service';
 import { clearResumeCookie, readResumeToken, setResumeCookie } from './resume-cookie';
@@ -158,7 +163,10 @@ export class RegistrationController {
 /** The logged-in user's own payments. Ownership: every query is filtered by the session user's id. */
 @Controller('payments')
 export class MyPaymentsController {
-  constructor(private readonly registrations: RegistrationService) {}
+  constructor(
+    private readonly registrations: RegistrationService,
+    private readonly receipts: ReceiptPdfService,
+  ) {}
 
   @Get('mine')
   mine(@CurrentUser() user: AuthUser, @Query() query: PageQueryDto) {
@@ -177,5 +185,35 @@ export class MyPaymentsController {
   @HttpCode(202)
   recheck(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.registrations.recheckMine(user.id, id);
+  }
+
+  /** Asks for the receipt of the caller's own paid payment (S13): `ready` now, or `pending` while the worker renders. */
+  @Roles('student', 'ambassador')
+  @Post(':id/receipt')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  requestReceipt(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthUser,
+    @Body() body: ReceiptPdfDto,
+  ): Promise<PaymentReceiptStatus> {
+    return this.receipts.request(user.id, id, body.locale);
+  }
+
+  /** The receipt of the caller's own paid payment: never cached, saved as `receipt-<invoice>.pdf`. */
+  @Roles('student', 'ambassador')
+  @Get(':id/receipt')
+  @Header('Cache-Control', 'no-store')
+  async downloadReceipt(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthUser,
+    @Query() query: ReceiptPdfDto,
+  ): Promise<StreamableFile> {
+    const { pdf, invoiceNumber } = await this.receipts.file(user.id, id, query.locale);
+    return new StreamableFile(pdf, {
+      type: 'application/pdf',
+      disposition: `attachment; filename="receipt-${invoiceNumber}.pdf"`,
+      length: pdf.length,
+    });
   }
 }

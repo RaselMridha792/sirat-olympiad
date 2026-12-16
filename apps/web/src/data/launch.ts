@@ -51,6 +51,7 @@ export const LAUNCH = {
   '/admin/jury': 'live',
   '/dashboard/round': 'live',
   '/dashboard/certificates': 'live',
+  '/dashboard/payments': 'live',
   '/admin/certificates': 'live',
   '/admin/certificates/templates': 'live',
   '/admin/certificates/templates/new': 'live',

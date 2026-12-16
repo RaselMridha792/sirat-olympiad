@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHttpSource } from './index.ts';
-import { paymentsPath } from './payments.ts';
+import { myPaymentsPath, paymentsPath } from './payments.ts';
 import { DataRequestError, type ApiGet, type ApiResult } from './request.ts';
 
 function fakeApi(answers: Record<string, ApiResult>): ApiGet & { calls: string[] } {
@@ -166,4 +166,44 @@ test('admin.listSettings keeps the allow-listed keys and plain values only', asy
   }
   const forbidden = fakeApi({ '/admin/settings': { status: 403, body: null } });
   await assert.rejects(createHttpSource(forbidden).admin.listSettings(), DataRequestError);
+});
+
+test("listMyPayments reads the student's own payments, picks each field by name and caps pageSize at 50", async () => {
+  assert.equal(myPaymentsPath({ page: 2, pageSize: 100 }), '/payments/mine?page=2&pageSize=50');
+  const mine = {
+    id: ID,
+    invoiceNumber: 'T261101ABCDEFGHJK',
+    amountMinor: 50000,
+    currency: 'BDT',
+    status: 'paid',
+    createdAt: '2026-11-01T00:59:00.000Z',
+    paidAt: '2026-11-01T01:02:00.000Z',
+  };
+  const get = fakeApi({
+    '/payments/mine?page=1&pageSize=10': {
+      status: 200,
+      // A field the API might add later (the transaction ID, say) never reaches the page.
+      body: {
+        items: [{ ...mine, trxId: 'TRX1', userId: 'someone' }],
+        page: 1,
+        pageSize: 10,
+        total: 1,
+      },
+    },
+  });
+  const page = await createHttpSource(get).student.listMyPayments({ page: 1, pageSize: 10 });
+  assert.deepEqual(page, { items: [mine], page: 1, pageSize: 10, total: 1 });
+});
+
+test('listMyPayments refuses an answer of the wrong shape', async () => {
+  const get = fakeApi({
+    '/payments/mine?page=1&pageSize=10': {
+      status: 200,
+      body: { items: [{ id: ID, status: 'settled' }], page: 1, pageSize: 10, total: 1 },
+    },
+  });
+  await assert.rejects(
+    createHttpSource(get).student.listMyPayments({ page: 1, pageSize: 10 }),
+    DataRequestError,
+  );
 });

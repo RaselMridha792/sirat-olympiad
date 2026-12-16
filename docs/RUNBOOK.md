@@ -576,6 +576,8 @@ scripts/loadtest-generators.sh off                                     # right a
 - A replayed callback changes nothing.
 - On an account without an IPN (Rasel's pre-KYC sandbox panel has no IPN field), a payment whose browser never comes back is settled only by reconciliation (every few minutes) or an admin re-check.
 
+**Payment receipts (S13):** a student opens /dashboard/payments and downloads the receipt of a paid payment. The worker renders it (queue `receipt-pdf`, the admit card PDF's design) and keeps it 3 minutes in the cache Redis. It prints the name, the invoice, the transaction ID, the time and the amount, never the participant ID, the email or the phone. A payment that was not live says "test payment" on it. Nothing to operate day to day. If students report "could not be made", check the worker (`$DC ps worker`, its logs) and ops-check (a backlog or failed jobs on `receipt-pdf`). A student asking for a receipt of a payment that is not paid: there is none by design; look the payment up as above.
+
 **Changing the fee or the registration window:** on /admin/settings, "Change the fee" and "Change the dates" (Bangladesh time; an empty date is no limit). Both send `PUT /admin/settings/:key` with the value the form showed as `expected` (409 if someone changed it meanwhile); the fee needs a reason. Payments already started keep their amount. Registration takes payments only while it is open **and** inside the dates.
 
 ## 12. Email (Amazon SES)

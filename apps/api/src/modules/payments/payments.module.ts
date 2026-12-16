@@ -18,6 +18,9 @@ import { PaymentsCoreModule } from './payments-core.module';
 import { PaymentsBootCheck } from './payments-boot-check';
 import { PayStationHooks } from './paystation/paystation-hooks.service';
 import { PayStationController } from './paystation/paystation.controller';
+import { ReceiptPdfQueue } from './receipt/receipt-pdf.queue';
+import { ReceiptPdfService } from './receipt/receipt-pdf.service';
+import { ReceiptReader } from './receipt/receipt-reader';
 import {
   MyPaymentsController,
   RegistrationController,
@@ -36,7 +39,7 @@ const ATTEMPTS_PER_HOUR = 10;
 
 /**
  * Registration and PayStation payments, API side (docs/plans/PAYMENTS-PLAN.md): registration, the callback and IPN,
- * the student's own payments, and the admin payments and settings. Status checks never run here: they go to the
+ * the student's own payments and their receipts (S13), and the admin payments and settings. Status checks never run here: they go to the
  * worker's queue (PaymentsWorkerModule). Everything lives in this module, so app.module.ts does not change (plan D10).
  */
 @Module({
@@ -63,6 +66,9 @@ const ATTEMPTS_PER_HOUR = 10;
     AdminSettingsService,
     ParticipantIdReissueService,
     AdminDiscountCodesService,
+    ReceiptReader,
+    ReceiptPdfQueue,
+    ReceiptPdfService,
   ],
   exports: [PaymentsCoreModule, RegistrationService],
 })

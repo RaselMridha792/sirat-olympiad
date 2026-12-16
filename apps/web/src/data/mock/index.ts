@@ -27,6 +27,7 @@ import {
   type BookInfo,
   type MyBookOrder,
   type MyBookOrderView,
+  type MyPayment,
   type AdminUserDetail,
   type AdminUserRow,
   type AdmitCard,
@@ -618,6 +619,29 @@ export function createMockSource(state: MockState | null): DataSource {
             }));
           },
           () => [],
+        ),
+
+      listMyPayments: (query) =>
+        run(
+          () => {
+            const w = getWorld();
+            const p = w.me.payment;
+            const mine: MyPayment[] = p
+              ? [
+                  {
+                    id: 'pay-me-0',
+                    invoiceNumber: p.invoiceNumber,
+                    amountMinor: p.amountMinor,
+                    currency: p.currency,
+                    status: p.status,
+                    createdAt: w.me.createdAt,
+                    paidAt: p.paidAt,
+                  },
+                ]
+              : [];
+            return paginate(mine, query);
+          },
+          () => emptyPage<MyPayment>(query),
         ),
 
       getMyTeam: () =>

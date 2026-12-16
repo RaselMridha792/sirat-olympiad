@@ -31,6 +31,7 @@ import { CERTIFICATE_PDF_QUEUE } from '../modules/certificates/certificate-pdf-q
 import { CERTIFICATES_QUEUE } from '../modules/certificates/certificates-queue';
 import { HOUSEKEEPING_QUEUE } from '../modules/housekeeping/housekeeping-queue';
 import { EMAIL_QUEUE } from '../modules/notifications/email.types';
+import { RECEIPT_PDF_QUEUE } from '../modules/payments/receipt/receipt-pdf-queue';
 import { readLoginGlobalFacts } from '../modules/auth/login-spray';
 import { readQuoteMissFacts } from '../modules/payments/discount/quote-misses';
 import { collectAppFacts, type QueueSpec } from '../modules/ops/app-facts';
@@ -168,6 +169,7 @@ export function queueSpecs(env: OpsEnv): QueueSpec[] {
       name: 'certificate-pdf',
       queueName: env.CERTIFICATE_PDF_QUEUE_NAME || CERTIFICATE_PDF_QUEUE,
     },
+    { name: 'receipt-pdf', queueName: env.RECEIPT_PDF_QUEUE_NAME || RECEIPT_PDF_QUEUE },
   ];
 }
 
