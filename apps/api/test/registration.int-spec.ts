@@ -7,7 +7,12 @@ import { randomUUID } from 'node:crypto';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test } from '@nestjs/testing';
 import { PaymentStatus, type PrismaClient } from '@prisma/client';
-import { DEMO_EMAIL_DOMAIN, EDUCATION_TYPES, REGISTRATION_MESSAGES } from '@sirat/shared';
+import {
+  DEMO_EMAIL_DOMAIN,
+  EDUCATION_TYPES,
+  maskParticipantId,
+  REGISTRATION_MESSAGES,
+} from '@sirat/shared';
 import Redis from 'ioredis';
 import { seedConfig } from '../prisma/seed';
 import { RedisThrottlerStorage } from '../src/common/throttler/redis-throttler.storage';
@@ -650,7 +655,7 @@ describe('logged-in student: registration and own payments', () => {
     const reg = await json(await call('GET', '/registrations/me', { cookie }));
     expect(reg).toMatchObject({
       registered: true,
-      participantId: myRegistration.participantId,
+      participantIdMasked: maskParticipantId(myRegistration.participantId),
       payment: {
         status: 'paid',
         amountMinor: 40000,

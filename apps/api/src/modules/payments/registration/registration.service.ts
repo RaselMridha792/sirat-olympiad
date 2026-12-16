@@ -21,6 +21,7 @@ import {
   BD_DISTRICTS,
   EDUCATION_TYPES,
   listPrice,
+  maskParticipantId,
   PARTICIPANT_ID_SHOWN_HOURS,
   REGISTRATION_MESSAGES,
   type CheckoutGateway,
@@ -426,7 +427,8 @@ export class RegistrationService {
     return {
       registered: true as const,
       registeredAt: registration.createdAt.toISOString(),
-      participantId: registration.participantId,
+      // Masked here (the lead's rule, exam's review of core #43): /me never carries the full ID (a login).
+      participantIdMasked: maskParticipantId(registration.participantId),
       category: registration.user.category,
       gradeLevel: registration.user.gradeLevel?.label ?? null,
       payment: {
