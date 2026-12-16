@@ -55,7 +55,8 @@ const report = (cookie: string, query: string) =>
 
 describe('the campaign cookie', () => {
   it('travels from the start to the attempt and, once paid, to the account', async () => {
-    const { res, body } = await start('sirat_utm=facebook|paid-social|winter-2026');
+    // Encoded as a browser sends it back: the web proxy (Next's cookies API) writes `|` as %7C.
+    const { res, body } = await start('sirat_utm=facebook%7Cpaid-social%7Cwinter-2026');
     expect(res.status).toBe(201);
     const { invoiceNumber } = (await res.json()) as { invoiceNumber: string };
     const { id: paymentId } = await env.prisma.payment.findUniqueOrThrow({
