@@ -101,6 +101,17 @@ export class EnvVars {
   @IsOptional() @Matches(/^https?:\/\/\S+$/) MAILPIT_URL?: string;
   @IsInt() @Min(1) @Max(65535) WORKER_HEALTH_PORT: number = 4001;
   /**
+   * Error tracking (common/error-tracking): a Sentry-compatible DSN (Sentry, or a self-hosted GlitchTip). Blank: off.
+   * Read by the logger, which starts before this validation; checked here so a typo fails the boot loudly.
+   */
+  @IsOptional()
+  @Matches(/^$|^https?:\/\/[^\s:@/]+@[^\s/]+(\/[^\s]*)?\/\d+$/)
+  SENTRY_DSN?: string;
+  /** The environment the tracker files events under (blank: NODE_ENV). */
+  @IsOptional() @Matches(/^$|^[a-z0-9_-]{1,32}$/) SENTRY_ENVIRONMENT?: string;
+  /** The release the tracker files events under; compose sets it to the deployed SHA (SIRAT_TAG). */
+  @IsOptional() @Matches(/^$|^[A-Za-z0-9._-]{1,64}$/) SENTRY_RELEASE?: string;
+  /**
    * PDF renders a worker runs at once, per queue (the lead, C2). A render is synchronous CPU work in one Node thread,
    * so more than 1 overlaps the database and Redis waits but does not multiply the drain rate: more worker replicas do.
    */

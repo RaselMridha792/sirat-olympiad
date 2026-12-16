@@ -23,7 +23,7 @@ import { PaymentsWorkerModule } from './modules/payments/payments.module';
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true, validate: validateWorkerEnv }),
-    LoggerModule.forRoot({ pinoHttp: pinoHttpOptions() }),
+    LoggerModule.forRoot({ pinoHttp: pinoHttpOptions(process.env, 'worker') }),
     NotificationsWorkerModule,
     ExamWorkerModule,
     PaymentsWorkerModule,
