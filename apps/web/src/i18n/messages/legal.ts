@@ -54,7 +54,7 @@ export const legalMessages = defineMessages({
         {
           heading: 'What we collect',
           paragraphs: [
-            'When you register: your name, mobile number, email address, district, institution, type of education and class, and the promo code of an ambassador if you used one. Your password is stored only in a scrambled form that cannot be turned back into the password.',
+            'When you register: your name, mobile number, email address, district, institution, type of education and class, and the promo code of an ambassador if you used one. Your account has no password: you sign in with your email and the participant ID we create after your payment.',
             'When you pay: PayStation tells us the invoice number, the amount, whether the payment went through, and its transaction reference. You enter card or mobile wallet details on PayStation’s own page, and they never reach us.',
             'When you take an exam: your answers, when you started and submitted, your score and the time you took. The exam page also records when you leave it for another tab or app, when developer tools are opened, and when your connection drops and comes back.',
             'In a video round: the link to the video you send.',
@@ -66,7 +66,7 @@ export const legalMessages = defineMessages({
           heading: 'Why we use it',
           paragraphs: [
             'To register you and confirm your payment, let you sign in, run the exams fairly, work out and publish results, move students between rounds, issue certificates, and keep the website and your account secure.',
-            'We email you only to confirm your email address and when you ask to reset your password. We do not use your information for advertising, and we never sell it.',
+            'We email you only to confirm your registration (with your participant ID), to confirm your email address, and to send your participant ID again when you ask for it or when an administrator replaces it. We do not use your information for advertising, and we never sell it.',
           ],
         },
         {
@@ -87,7 +87,7 @@ export const legalMessages = defineMessages({
           paragraphs: [
             'A few companies handle data on our behalf, only for these jobs:',
             'PayStation takes your payment. You enter card or mobile wallet details on PayStation’s page; we never see them.',
-            'Amazon Web Services sends our two kinds of email (confirming your email address and resetting your password) through its email service, Amazon SES.',
+            'Amazon Web Services sends our emails (the registration confirmation, confirming your email address and your participant ID) through its email service, Amazon SES.',
             'Hostinger provides the server this website and its database run on.',
             'The courier that delivers the free book receives the recipient’s name, mobile number and address, in a list the organiser’s administrators send it.',
           ],
@@ -104,7 +104,7 @@ export const legalMessages = defineMessages({
           heading: 'How long we keep it',
           paragraphs: [
             'Your account, your exam answers and results, and your payment records are kept; they are not deleted automatically. You can ask us to delete your account (see “Your rights” below).',
-            'A registration you started but did not finish: the form, with your password, is deleted 30 days after your last step. When a registration is completed, that copy of the form is deleted at once.',
+            'A registration you started but did not finish: the form is deleted 30 days after your last step. When a registration is completed, that copy of the form is deleted at once.',
             'Sign-in sessions are deleted 30 days after they end, and the links we email you are deleted 7 days after they expire.',
             'The free book’s delivery details can be changed until the book is sent, and are locked after that. They are not deleted automatically.',
             'Encrypted backup copies of the database are kept outside the server; the oldest is about five weeks old.',
@@ -162,7 +162,7 @@ export const legalMessages = defineMessages({
           heading: 'Your account',
           paragraphs: [
             'One account per person. An email address and a mobile number can belong to one account only.',
-            'Give true details and keep your password to yourself. You need to confirm your email address before you can start an exam.',
+            'Give true details and keep your participant ID to yourself: with your email it signs you in, so never post your admit card. You need to confirm your email address before you can start an exam.',
           ],
         },
         {
@@ -304,7 +304,7 @@ export const legalMessages = defineMessages({
         {
           heading: 'আমরা কী তথ্য নিই',
           paragraphs: [
-            'রেজিস্ট্রেশনের সময়: আপনার নাম, মোবাইল নম্বর, ইমেইল, জেলা, শিক্ষাপ্রতিষ্ঠান, শিক্ষার ধরন আর শ্রেণি, আর কোনো অ্যাম্বাসেডরের প্রোমো কোড ব্যবহার করলে সেই কোড। আপনার পাসওয়ার্ড এমনভাবে বদলে রাখা হয় যে তা থেকে আর পাসওয়ার্ড ফিরে পাওয়া যায় না।',
+            'রেজিস্ট্রেশনের সময়: আপনার নাম, মোবাইল নম্বর, ইমেইল, জেলা, শিক্ষাপ্রতিষ্ঠান, শিক্ষার ধরন আর শ্রেণি, আর কোনো অ্যাম্বাসেডরের প্রোমো কোড ব্যবহার করলে সেই কোড। আপনার অ্যাকাউন্টে কোনো পাসওয়ার্ড নেই: আপনি ইমেইল আর পেমেন্টের পরে আমাদের তৈরি করা পার্টিসিপেন্ট আইডি দিয়ে লগইন করেন।',
             'পেমেন্টের সময়: PayStation আমাদের জানায় ইনভয়েস নম্বর, টাকার পরিমাণ, পেমেন্ট সফল হয়েছে কি না আর লেনদেনের রেফারেন্স। কার্ড বা মোবাইল ওয়ালেটের তথ্য আপনি PayStation-এর নিজের পাতায় দেন, তা আমাদের কাছে কখনো আসে না।',
             'পরীক্ষার সময়: আপনার উত্তর, কখন শুরু করলেন আর কখন জমা দিলেন, আপনার নম্বর আর কত সময় লাগল। পরীক্ষার পাতা আরও রেকর্ড রাখে কখন আপনি অন্য ট্যাব বা অ্যাপে গেলেন, কখন ডেভেলপার টুলস খোলা হলো, আর কখন ইন্টারনেট চলে গেল ও ফিরে এল।',
             'ভিডিও রাউন্ডে: আপনার পাঠানো ভিডিওর লিংক।',
@@ -316,7 +316,7 @@ export const legalMessages = defineMessages({
           heading: 'কেন ব্যবহার করি',
           paragraphs: [
             'আপনার রেজিস্ট্রেশন আর পেমেন্ট নিশ্চিত করতে, আপনাকে লগইন করতে দিতে, সৎভাবে পরীক্ষা চালাতে, ফল হিসাব করে প্রকাশ করতে, পরের রাউন্ডে শিক্ষার্থী বাছাই করতে, সার্টিফিকেট দিতে, আর ওয়েবসাইট ও আপনার অ্যাকাউন্ট নিরাপদ রাখতে।',
-            'আমরা আপনাকে ইমেইল পাঠাই শুধু আপনার ইমেইল নিশ্চিত করতে আর আপনি পাসওয়ার্ড রিসেট করতে চাইলে। আপনার তথ্য বিজ্ঞাপনে ব্যবহার করি না, আর কখনো বিক্রি করি না।',
+            'আমরা আপনাকে ইমেইল পাঠাই শুধু রেজিস্ট্রেশন নিশ্চিত করতে (পার্টিসিপেন্ট আইডিসহ), আপনার ইমেইল নিশ্চিত করতে, আর আপনি চাইলে বা কোনো অ্যাডমিন আইডি বদলে দিলে পার্টিসিপেন্ট আইডি আবার পাঠাতে। আপনার তথ্য বিজ্ঞাপনে ব্যবহার করি না, আর কখনো বিক্রি করি না।',
           ],
         },
         {
@@ -337,7 +337,7 @@ export const legalMessages = defineMessages({
           paragraphs: [
             'কয়েকটি প্রতিষ্ঠান আমাদের হয়ে তথ্য নিয়ে কাজ করে, শুধু এই কাজগুলোর জন্য:',
             'PayStation আপনার পেমেন্ট নেয়। কার্ড বা মোবাইল ওয়ালেটের তথ্য আপনি PayStation-এর পাতায় দেন; আমরা তা কখনো দেখি না।',
-            'Amazon Web Services তাদের ইমেইল সেবা Amazon SES দিয়ে আমাদের দুই ধরনের ইমেইল পাঠায় (ইমেইল নিশ্চিত করা আর পাসওয়ার্ড রিসেট)।',
+            'Amazon Web Services তাদের ইমেইল সেবা Amazon SES দিয়ে আমাদের ইমেইলগুলো পাঠায় (রেজিস্ট্রেশন নিশ্চিতকরণ, ইমেইল নিশ্চিত করা আর পার্টিসিপেন্ট আইডি)।',
             'Hostinger সেই সার্ভার দেয়, যেখানে এই ওয়েবসাইট আর তার ডেটাবেস চলে।',
             'যে কুরিয়ার বিনা মূল্যের বই পৌঁছে দেয়, সে প্রাপকের নাম, মোবাইল নম্বর আর ঠিকানা পায়, আয়োজকের অ্যাডমিনদের পাঠানো তালিকায়।',
           ],
@@ -354,7 +354,7 @@ export const legalMessages = defineMessages({
           heading: 'কত দিন রাখি',
           paragraphs: [
             'আপনার অ্যাকাউন্ট, পরীক্ষার উত্তর ও ফল, আর পেমেন্টের রেকর্ড রাখা হয়; এগুলো নিজে থেকে মোছা হয় না। আপনি অ্যাকাউন্ট মুছে ফেলতে বলতে পারেন (নিচে “আপনার অধিকার” দেখুন)।',
-            'যে রেজিস্ট্রেশন শুরু করে শেষ করেননি: পাসওয়ার্ডসহ ফর্মটি আপনার শেষ ধাপের ৩০ দিন পরে মুছে ফেলা হয়। রেজিস্ট্রেশন সম্পূর্ণ হলে ফর্মের সেই কপি সঙ্গে সঙ্গে মোছা হয়।',
+            'যে রেজিস্ট্রেশন শুরু করে শেষ করেননি: ফর্মটি আপনার শেষ ধাপের ৩০ দিন পরে মুছে ফেলা হয়। রেজিস্ট্রেশন সম্পূর্ণ হলে ফর্মের সেই কপি সঙ্গে সঙ্গে মোছা হয়।',
             'লগইন সেশন শেষ হওয়ার ৩০ দিন পরে মুছে ফেলা হয়, আর ইমেইলে পাঠানো লিংক মেয়াদ শেষের ৭ দিন পরে।',
             'বিনা মূল্যের বইয়ের ডেলিভারির তথ্য বই পাঠানোর আগে পর্যন্ত বদলানো যায়, তারপর আর বদলানো যায় না। এগুলো নিজে থেকে মোছা হয় না।',
             'ডেটাবেসের এনক্রিপ্ট করা ব্যাকআপ কপি সার্ভারের বাইরে রাখা হয়; সবচেয়ে পুরোনোটি প্রায় পাঁচ সপ্তাহের।',
@@ -412,7 +412,7 @@ export const legalMessages = defineMessages({
           heading: 'আপনার অ্যাকাউন্ট',
           paragraphs: [
             'একজনের একটিই অ্যাকাউন্ট। একটি ইমেইল আর একটি মোবাইল নম্বর শুধু একটি অ্যাকাউন্টের হতে পারে।',
-            'সঠিক তথ্য দিন আর পাসওয়ার্ড কাউকে জানাবেন না। পরীক্ষা শুরুর আগে আপনার ইমেইল নিশ্চিত করতে হবে।',
+            'সঠিক তথ্য দিন আর পার্টিসিপেন্ট আইডি কাউকে জানাবেন না: ইমেইলের সঙ্গে এটি দিয়েই লগইন হয়, তাই প্রবেশপত্রের ছবি কোথাও পোস্ট করবেন না। পরীক্ষা শুরুর আগে আপনার ইমেইল নিশ্চিত করতে হবে।',
           ],
         },
         {
