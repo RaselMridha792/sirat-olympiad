@@ -111,7 +111,7 @@ Local setup, fixtures and ports: `docs/RUNBOOK.md` section 0. The repo is public
     - the participant-ID login (plan #28, spray alert #30, login #39);
     - C1 certificate templates, API (#42);
     - demo follow-ups (#36, #38, #44).
-- **Merged 6–16 Dec (public PR numbers #45–#62):**
+- **Merged 6–17 Dec (public PR numbers #45–#63):**
   - 6–7 Dec: the CLAUDE.md state (#46); demo logins with the participant ID (#47); registration without a password, P2 (#48); migration file permissions (#50); L8, the runtime role `sirat_app` (A2's #3).
   - 16 Dec:
     - the shared PDF renderer and the admit card PDF (#45); the certificate PDF, C2 (#55); the payment history page and receipt PDF, S13 (#57);
@@ -119,19 +119,19 @@ Local setup, fixtures and ports: `docs/RUNBOOK.md` section 0. The repo is public
     - staff accounts with `create-admin --role admin|manager|jury`, and admins block or unblock accounts (#52);
     - the public and legal texts say: no password, email + participant ID (#53); the registration dates on /admin/settings (#54);
     - the CI real-IP test flake (#56); error tracking to a Sentry-compatible server, off until `SENTRY_DSN` is set (#58);
-    - the CLAUDE.md state and the k6 registration surge after P2 (#59); learning resources, S16: /dashboard/resources and /admin/resources (#60); Next 16.4.5, seven moderate advisories (#61); traffic sources and campaign links, M11: the `sirat_utm` cookie and /admin/traffic-sources (#62).
+    - the CLAUDE.md state and the k6 registration surge after P2 (#59); learning resources, S16: /dashboard/resources and /admin/resources (#60); Next 16.4.5, seven moderate advisories (#61); traffic sources and campaign links, M11: the `sirat_utm` cookie and /admin/traffic-sources (#62); error tracking for the web: the Next server and browsers, through `POST /client-errors` (#63).
 - **Login:**
   - Students and ambassadors log in with email + participant ID, the ID on the admit card, and have no password (owner, 2026-11-10; DECISIONS 2026-11-11).
   - Staff (admin, manager, jury) log in with a password, plus 2FA for admin and manager.
   - The 2FA requirement is a setting on /admin/security; it is off on the VPS for testing, and the prelaunch check FAILs while it is off.
 - Phases: `docs/10-BUILD-PLAN.md`. Every buildable item is built now (owner, 2026-11-01); the public site waits for the design (core's homepage draft is in progress).
-- **VPS:** a Hostinger VPS runs the release at https://sirat.raselmridha.com (`deploy.sh`; release 9e8d8b4 since 2026-12-16, the one before 4881aa5). PayStation is the sandbox there and registration is closed.
+- **VPS:** a Hostinger VPS runs the release at https://sirat.raselmridha.com (`deploy.sh`; the live release and the one before are in `/var/lib/sirat/release.env` and `releases.log` there). PayStation is the sandbox there and registration is closed.
   - The domain is a Hostinger DNS A record; the sslip host is retired.
   - The Let's Encrypt certificate is renewed by hand before ~2027-01-09.
   - Still to come (LAUNCH-PLAN): Cloudflare, the off-server backup bucket, SES production access (an AWS review of up to ~24 h: RUNBOOK §12) and the live PayStation merchant.
 - Not built or not merged yet:
   - L14 part 2 (k6 on the VPS: exam's login surge, then the numbers to A2; since #39 the student login has no argon2);
-  - error tracking: the tracker that receives the events (a self-hosted GlitchTip, LAUNCH-PLAN's default, or Sentry's service) and the web side (Next server and browser);
+  - error tracking: the tracker that receives the events (a self-hosted GlitchTip, LAUNCH-PLAN's default, or Sentry's service), then the browser source maps;
   - P2 features: reset participant (M12; it needs Rasel's call first: the RULEBOOK says an attempt's timer can never be reset, and `attempts_guard` refuses DELETE);
   - the legal texts: the client's review of #2's drafts;
   - the public site (Phase D): the pages exist with placeholder texts and wait for the client's design, with the real sitemap and robots;

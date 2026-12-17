@@ -44,10 +44,14 @@ services:
     <<: [*restart, *logging]
     build: { context: .., dockerfile: apps/web/Dockerfile }
     image: sirat-web:${SIRAT_TAG:-latest}
-    # No env_file: the Next.js standalone server needs no secrets (PORT/HOSTNAME come from the image).
+    # No env_file: the Next.js standalone server needs no secrets (PORT/HOSTNAME come from the image). Only the error
+    # tracker's settings come from .env, by name (blank SENTRY_DSN: off); the DSN stays on the server, never in a bundle.
     environment:
       # Server-side session lookups (GET /api/auth/me) go straight to the API inside the stack, not via nginx.
       API_INTERNAL_URL: http://api:4000
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-}
+      SENTRY_RELEASE: ${SIRAT_TAG:-latest}
     healthcheck:
       test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:3000/']
       interval: 15s

@@ -2,6 +2,14 @@
 
 One short entry per non-obvious technical or product decision. Newest first. Format: date · decision · why · who.
 
+## 2026-12-17 — Error tracking for the web (Claude, handling the project for Rasel; the rest of the 16 Dec go for error tracking)
+
+1. **The API's rules, unchanged:** no SDK; an event carries the error's type, its stack frames and the route as a pattern, never the message, a URL's values, a header, a cookie or who the user was. The same `SENTRY_DSN`, `SENTRY_ENVIRONMENT` and release (the deployed SHA), which compose now passes to the web container by name. Blank DSN: off, nothing is sent and `/client-errors` reads nothing.
+2. **The Next server:** `instrumentation.ts` `onRequestError` covers Server Components, Route Handlers, Server Actions and the proxy. The route is its file pattern (`/admin/exams/[id]`), never the request's path, which carries the values and the query. Next's own `redirect()` and `notFound()` are not errors. Next's digest goes along, so the event matches the server's own log line.
+3. **Browsers through our own origin:** the CSP allows `connect-src 'self'`, and the DSN stays on the server (a DSN in the bundle lets anyone fill the project with junk). So a browser posts a small report to the web's `POST /client-errors`: same origin only (`Sec-Fetch-Site`, else Origin = Host), JSON, at most 8 KiB, exactly four fields (kind, type, stack, path with its values taken out), at most 10 a minute per IP. The server parses it again and keeps only frame-shaped lines. A report with no frame from the site's own `/_next/` code (a browser extension, an injected script) is dropped. A tab sends at most 5 reports until it reloads, each error once. Browser reports have their own budget (service `web-browser`), so a flood of them never crowds out the server's errors.
+4. **What triggers a report:** an uncaught error or unhandled rejection (`instrumentation-client.ts`), and a render error that an `error.tsx` boundary catches (`RouteError`, `app/error.tsx`). An error with a digest came from the server, which has reported it already.
+5. **Not yet:** source maps. Browser frames point into minified chunks until maps are uploaded, which needs the tracker and a build-time token, so it comes after the owner picks the tracker (still the owner's call: GlitchTip self-hosted or Sentry's service).
+
 ## 2026-12-16 — Traffic sources and campaign links (M11; Claude, handling the project for Rasel; Rasel's go of 16 Dec, "next phase")
 
 1. **Last campaign link, kept 30 days, in a first-party cookie:** a visit with `?utm_source=` sets `sirat_utm` (HttpOnly, Lax, Secure in production); registering copies it onto the pending registration and then the account. Last touch, not first: the link someone clicked before paying is the one that worked. 30 days covers "saw the post, paid on payday". No analytics script, no third party, no fingerprint, no IP: the cookie holds only the three campaign words, which are not personal data.
