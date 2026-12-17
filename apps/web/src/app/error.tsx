@@ -1,6 +1,8 @@
 'use client';
+import { useEffect } from 'react';
 import { Button } from '@sirat/ui';
 import { common } from '@/i18n/common';
+import { reportClientError } from '@/lib/error-tracking/report-client-error';
 
 const { bn, en } = common;
 
@@ -10,9 +12,14 @@ const { bn, en } = common;
  * It sits outside every I18nProvider and cannot know the visitor's language, so it shows both,
  * Bangla first, in the same card as ErrorState (whose string props cannot carry `lang`). Never
  * shows the raw error. `retry` re-fetches the server data; `reset` would only re-render the same
- * failed result.
+ * failed result. A browser-side error is reported to the error tracker; one with a digest came from the server, which
+ * reported it already (instrumentation.ts).
  */
-export default function RootError({ retry }: { error: unknown; retry: () => void }) {
+export default function RootError({ error, retry }: { error: unknown; retry: () => void }) {
+  useEffect(() => {
+    const fromServer = typeof error === 'object' && error !== null && 'digest' in error;
+    if (!fromServer) reportClientError(error, 'render');
+  }, [error]);
   return (
     <main className="flex min-h-screen items-center justify-center p-4 sm:p-6">
       <div
