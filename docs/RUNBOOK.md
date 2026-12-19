@@ -179,6 +179,12 @@ scripts/deploy.sh --first         # once, on a fresh host, with the clone at the
      - the worker healthy; `prisma migrate status` up to date.
   7. **Success:** the release file and the log are written. The images of the last 3 releases stay; older `<sha>` tags this script built are removed, never a volume.
   8. **Failure after the switch:** back to the live release with no build, smoked again, and a loud line that **migrations stay applied**. A failed first release turns maintenance on instead.
+- **Keep the images.** Two things need images that no running container uses:
+  - `deploy.sh --rollback` needs the previous release's images;
+  - `load-staging.sh up` needs the live release's `sirat-migrate` image.
+
+  So never run `docker image prune -a` on the VPS, by hand or from cron. `deploy.sh` removes its own old tags. `docker image prune` without `-a` (dangling images only) and `docker builder prune` are safe.
+  - **Found 2026-12-19:** a root cron, `/etc/cron.d/docker-image-prune`, ran `docker image prune -af --filter until=24h` every night. It had removed 3bc3769's images and f812953's migrate image. Root must change it (DECISIONS 2026-12-19).
 - **The gap:** the replicas restart in place, about 10–20 s without the API (owner question Q4). nginx shows the maintenance page meanwhile, so deploy off-peak (00:00–07:00 Asia/Dhaka after launch).
 - **Migrations stay backward-compatible:** the live API keeps serving between migrate and the switch, and a rollback runs the old code on the new schema.
 - **The rehearsal** (`bash scripts/test/run-deploy-rehearsal.sh`, its own project `sirat-rh`, announce it): first start, two releases under a request loop, the RUNBOOK commands, a release whose API fails at boot (rolled back by itself), a failing migration, a data-service change, maintenance, a rollback during maintenance, and the CI gate.
@@ -382,7 +388,7 @@ scripts/prelaunch-check.sh
 
 | Check | Means | First steps |
 |---|---|---|
-| `disk` | 80% used (warning), 90% (critical) | `df -h`; `docker system df`; prune old images (`docker image prune -a` after a deploy); old local backups are only 3 |
+| `disk` | 80% used (warning), 90% (critical) | `df -h`; `docker system df`; dangling images and the build cache (`docker image prune`, never `-a`: section 2, "Keep the images"; `docker builder prune`); old local backups are only 3 |
 | `swap`, `memory`, `cpu` | swap in use; memory or CPU above 85% on two checks (memory over 95%: critical) | `docker stats --no-stream`; find the service; scale or restart it (section 3); before an exam, L14's sizing |
 | `containers` | a service not running or unhealthy on two checks | `$DC ps -a`; `$DC logs --tail=100 <service>`; `$DC up -d --no-deps --no-build <service>` |
 | `workers` | a job queue (email, payments, exam) has no worker on two checks | `$DC ps worker`; `$DC logs --tail=100 worker`; `$DC up -d --no-deps --no-build worker`. Payments are confirmed only by the worker: critical |
@@ -811,6 +817,11 @@ The steps and the k6 commands: `loadtests/README.md`, "On the VPS". The rules ar
   2. the numbers into DECISIONS;
   3. `scripts/load-staging.sh down` (refused while the window's timer is active), which removes the stack, its volumes and its settings;
   4. `scripts/prelaunch-check.sh` again: the real-IP lines must show Cloudflare addresses once the trusted generators are off.
+- **k6 inside staging** (`scripts/load-staging.sh k6 exam|login`, without the window) needs no firewall step and no root. But it has limits:
+  - k6 shares the 8 cores with the stack it measures (up to 1.6 cores at 4,000 students);
+  - nginx and Cloudflare are not in the path.
+
+  So its numbers are the worst the API would do, not a forecast. The k6 container runs as the clone's user, so it can read scripts the clone holds as mode 600. The run of 2026-12-19 and its numbers are in DECISIONS.
 - **CI** runs the script on faked commands (`scripts/test/load-staging.test.sh`): the window opens only for the listed addresses, with its timer, and closes on a signal, on an error and by `close`; a dry run changes nothing; no secret is printed.
 - **A rehearsal against real Docker,** on a PC with the release's images: `SIRAT_TAG=<tag> [PARTS="exam registration"] bash scripts/test/run-load-staging-rehearsal.sh`. It runs up, exam, k6 inside, the report and down, then the registration staging with payments' fake, on 127.0.0.1:18088. It leaves nothing behind. The window is not part of it (no DOCKER-USER chain there).
 

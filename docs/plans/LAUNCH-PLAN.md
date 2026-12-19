@@ -548,6 +548,11 @@ The table assumes about 2 h per medium PR, review rounds included. These are est
 - **L14 "VPS tuning" (1–2 h, two small parts):**
   - **Part 1, only if the VPS is not 8 vCPU / 32 GB:** retune `postgresql.conf` and the compose limits before the data services first start. `deploy.sh` never restarts them, so a later change needs its own Postgres restart. **Done 2026-11-03: the specs match, no change (DECISIONS "VPS specs confirmed").**
   - **Part 2, after k6:** the nginx zones, the API's refresh tier and the monitor thresholds, shipped in the Thu 12 release candidate. If k6 shows nothing to change, only the numbers go into DECISIONS.
+    - **Run from inside the VPS, 17 and 19 Dec 2026** (DECISIONS "Load test on the VPS"):
+      - login knee between 200 and 300 logins/s;
+      - 4,000 students in the exam surge and in the time-up burst with zero lost submissions;
+      - the bottleneck is PgBouncer's 0.5-core cap. PgBouncer at 1 core waits for Rasel's go.
+    - The nginx zones, the refresh tier and the monitor thresholds stay as they are until a run from outside generators (the window) measures nginx and Cloudflare too.
 - **One session:** the code is ready by Fri 6 Nov, before the VPS. If the lead gives L6–L7 and L10–L11 to a second session (their files barely overlap), by about Wed 4 Nov.
 - **Domain on Wed 4 Nov:** no code waits; only SES and the Cloudflare zone move.
 - **VPS on Tue 10 Nov:** the VPS work of 7–9 Nov moves into 10–12 Nov, next to the live switch and k6, with no slack left. PayStation's review then starts Tue 10 at the earliest, so the live merchant misses its Tue 10 target, and Thu 12 (with `prelaunch-check.sh`, which needs `env=live`) depends on how fast PayStation reviews. If the live account is late, the release is ready but registration stays closed, and the owner decides the date (section 14).
