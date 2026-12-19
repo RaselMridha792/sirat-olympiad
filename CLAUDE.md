@@ -131,7 +131,7 @@ Local setup, fixtures and ports: `docs/RUNBOOK.md` section 0. The repo is public
   - The Let's Encrypt certificate is renewed by hand before ~2027-01-09.
   - Still to come (LAUNCH-PLAN): Cloudflare, the off-server backup bucket, SES production access (an AWS review of up to ~24 h: RUNBOOK §12) and the live PayStation merchant.
 - Not built or not merged yet:
-  - L14 part 2: k6 ran from inside the VPS on 17 and 19 Dec (DECISIONS "Load test on the VPS"). Still to come: PgBouncer at 1 core (Rasel's go), then a run from outside generators;
+  - L14 part 2: k6 ran from inside the VPS on 17 and 19 Dec (DECISIONS "Load test on the VPS"). PgBouncer now has 1 core (Rasel's go, 19 Dec). Still to come: a run from outside generators;
   - error tracking: the tracker that receives the events (a self-hosted GlitchTip, LAUNCH-PLAN's default, or Sentry's service), then the browser source maps;
   - P2 features: reset participant (M12; it needs Rasel's call first: the RULEBOOK says an attempt's timer can never be reset, and `attempts_guard` refuses DELETE);
   - the legal texts: the client's review of #2's drafts;

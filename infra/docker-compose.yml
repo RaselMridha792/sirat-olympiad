@@ -158,7 +158,9 @@ services:
       interval: 10s
     depends_on:
       postgres: { condition: service_healthy }
-    deploy: { resources: { limits: { cpus: '0.5', memory: 256M } } }
+    # One full core: PgBouncer is single-threaded and every query passes through it. At 0.5 it was the bottleneck of the
+    # exam surge (k6 on the VPS, DECISIONS 2026-12-19); more than 1 would never be used.
+    deploy: { resources: { limits: { cpus: '1', memory: 256M } } }
 
   postgres:
     <<: [*restart, *logging]

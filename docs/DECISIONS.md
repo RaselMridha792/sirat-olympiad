@@ -63,7 +63,7 @@ One short entry per non-obvious technical or product decision. Newest first. For
      - the entry missed the 500 ms target: exams 513, login 828 and start 1,020;
      - the host was at load 21 on 8 cores, with k6 alone at 2.3 cores and 2.7 GB.
 6. **What follows:**
-   - **PgBouncer to 1 core** in `infra/docker-compose.yml` (a data-service change, applied as its own step: RUNBOOK section 2). Waits for Rasel's go.
+   - **PgBouncer to 1 core** in `infra/docker-compose.yml`: Rasel's go of 19 Dec. It is a data-service change, applied as its own step (RUNBOOK section 2). Rasel asked for 2 cores; it stays at 1, because PgBouncer is single-threaded and never uses more (its peak at 1 core was 0.9 of a core, with 8,000 students).
    - **4 API replicas stay** until a run from outside generators shows what 6 would give.
    - **The expected load fits:**
      - 3,000–4,000 students opening one exam within a few minutes is 10–70 starts/s;
