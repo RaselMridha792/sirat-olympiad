@@ -111,7 +111,7 @@ Local setup, fixtures and ports: `docs/RUNBOOK.md` section 0. The repo is public
     - the participant-ID login (plan #28, spray alert #30, login #39);
     - C1 certificate templates, API (#42);
     - demo follow-ups (#36, #38, #44).
-- **Merged 6–17 Dec (public PR numbers #45–#63):**
+- **Merged 6–19 Dec (public PR numbers #45–#64):**
   - 6–7 Dec: the CLAUDE.md state (#46); demo logins with the participant ID (#47); registration without a password, P2 (#48); migration file permissions (#50); L8, the runtime role `sirat_app` (A2's #3).
   - 16 Dec:
     - the shared PDF renderer and the admit card PDF (#45); the certificate PDF, C2 (#55); the payment history page and receipt PDF, S13 (#57);
@@ -120,6 +120,7 @@ Local setup, fixtures and ports: `docs/RUNBOOK.md` section 0. The repo is public
     - the public and legal texts say: no password, email + participant ID (#53); the registration dates on /admin/settings (#54);
     - the CI real-IP test flake (#56); error tracking to a Sentry-compatible server, off until `SENTRY_DSN` is set (#58);
     - the CLAUDE.md state and the k6 registration surge after P2 (#59); learning resources, S16: /dashboard/resources and /admin/resources (#60); Next 16.4.5, seven moderate advisories (#61); traffic sources and campaign links, M11: the `sirat_utm` cookie and /admin/traffic-sources (#62); error tracking for the web: the Next server and browsers, through `POST /client-errors` (#63).
+  - 19 Dec: the load test on the VPS, L14 part 2: the numbers, k6 as the clone's user, keep the images (#64).
 - **Login:**
   - Students and ambassadors log in with email + participant ID, the ID on the admit card, and have no password (owner, 2026-11-10; DECISIONS 2026-11-11).
   - Staff (admin, manager, jury) log in with a password, plus 2FA for admin and manager.
