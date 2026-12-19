@@ -551,7 +551,7 @@ The table assumes about 2 h per medium PR, review rounds included. These are est
     - **Run from inside the VPS, 17 and 19 Dec 2026** (DECISIONS "Load test on the VPS"):
       - login knee between 200 and 300 logins/s;
       - 4,000 students in the exam surge and in the time-up burst with zero lost submissions;
-      - the bottleneck is PgBouncer's 0.5-core cap. PgBouncer at 1 core waits for Rasel's go.
+      - the bottleneck was PgBouncer's 0.5-core cap. PgBouncer now has 1 core (Rasel's go, 19 Dec).
     - The nginx zones, the refresh tier and the monitor thresholds stay as they are until a run from outside generators (the window) measures nginx and Cloudflare too.
 - **One session:** the code is ready by Fri 6 Nov, before the VPS. If the lead gives L6–L7 and L10–L11 to a second session (their files barely overlap), by about Wed 4 Nov.
 - **Domain on Wed 4 Nov:** no code waits; only SES and the Cloudflare zone move.
