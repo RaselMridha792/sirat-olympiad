@@ -248,12 +248,15 @@ case "$cmd" in
         registration_mode || fail "the registration surge needs 'up --registration'"
         script=registration-surge.js base=http://nginx ;;
       exam) script=exam-simulation.js base=http://api:4000 ;;
-      # The login surge measures argon2 on this host's cores, straight at the API replicas (as the exam check).
+      # The login surge measures the login's cost on this host's cores, straight at the API replicas (as the exam check).
       login) script=login-surge.js base=http://api:4000 ;;
       *) fail "k6 exam|login|registration [k6 options, e.g. -e RATE=4]" ;;
     esac
     [ "$DRY" = 1 ] || [ -n "$(project_containers)" ] || fail "staging is not up"
-    run docker run --rm --name "$P-k6" --network "${P}_default" -v "$PWD/loadtests:/scripts:ro" \
+    # k6 runs as the clone's user: the image's own user cannot read scripts the clone holds as mode 600 (the VPS
+    # clone had some; k6 failed with "permission denied", 2026-12-17).
+    run docker run --rm --name "$P-k6" --network "${P}_default" --user "$(id -u):$(id -g)" \
+      -v "$PWD/loadtests:/scripts:ro" \
       --env-file "$STAGING_DIR/k6.env" "$K6_IMAGE" run -e "BASE_URL=$base" "$@" "/scripts/$script"
     ;;
 

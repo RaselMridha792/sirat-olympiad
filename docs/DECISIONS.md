@@ -2,6 +2,81 @@
 
 One short entry per non-obvious technical or product decision. Newest first. Format: date · decision · why · who.
 
+## 2026-12-19 — Load test on the VPS (L14 part 2; Claude, handling the project for Rasel; Rasel's go of 17 Dec: run it now, as hard as it goes, for about 30,000 students with 3,000–4,000 at once)
+
+1. **How it ran** (17 and 19 Dec):
+   - **Staging:** `scripts/load-staging.sh up --users 8000`, from the live release's images (f812953), on the production VPS (8 vCPU, 31 GB). The live stack idled beside it: registration is closed and no exam was open.
+   - **k6 inside staging:** `k6 login|exam`, straight to the API replicas. There was no window and no outside generator, so:
+     - k6 took up to 1.6 cores of the 8;
+     - nginx and Cloudflare were not in the path.
+
+     The numbers are therefore a floor for the API, not a forecast.
+   - **Client addresses:** every simulated student had its own client address, so no per-IP limit was hit.
+   - **Exams:** 30 questions, 10 minutes; a checkpoint every 60–120 s; 2 % of the students close the tab.
+2. **Login surge** (`login-surge.js`: login, then `/auth/me`; 60 s at each rate; p95 in ms; compose as it is: 4 API replicas of 1 core, PgBouncer 0.5 core):
+
+   | Logins/s | login p95 | me p95 | Failed | Not started (k6 dropped) | Reached |
+   |---|---|---|---|---|---|
+   | 25 | 27 | 14 | 0 | 0 | 25/s |
+   | 50 | 33 | 16 | 0 | 0 | 50/s |
+   | 100 | 49 | 20 | 0 | 0 | 100/s |
+   | 150 | 73 | 36 | 0 | 0 | 150/s |
+   | 200 | 133 | 64 | 0 | 0 | 200/s |
+   | 300 | 2,030 | 419 | 0 | 352 | 293/s |
+   | 400 | 4,920 | 1,060 | 0 | 1,349 | 359/s |
+   | 600 | 25,070 | 2,240 | 1,532 (3.3 %) | 12,340 | 327/s |
+
+   The knee is between 200 and 300 logins/s. At 600/s, the API's own 25 s request timeout answered the 1,532 failures (`RequestTimeoutInterceptor`, the only warning in the logs). Nothing crashed, and there was no database error.
+3. **Exams, 4,000 students each:**
+   - **The surge:** 100 starts/s, so all 4,000 in the room within 71 s. Each student logs in, opens the list and the waiting room, starts, checkpoints and submits.
+   - **The time-up burst:** every timer ends at `window_end`, so all submits land within about 20 s.
+
+   p95 in ms:
+
+   | Run | API | login | exams | room | start | checkpoint | submit | Failed | Receipts | Left (sweep) |
+   |---|---|---|---|---|---|---|---|---|---|---|
+   | surge, as compose is | 494 | **995** | **785** | **568** | **1,820** | 12 | 103 | 0 of 44,240 | 3,911 | 89 |
+   | time-up burst, as compose is | — | 84 | 58 | 199 | 133 | 9 | 207 | 1 of 29,961 | 3,925 | 75 |
+   | surge, PgBouncer at 1 core | 90 | 101 | 80 | 113 | 163 | 19 | 348 | 0 of 44,228 | 3,914 | 86 |
+
+   - **Zero lost submissions in every run.** The report matched k6:
+     - surge: 3,133 submitted + 778 time-up = 3,911 receipts; 89 by the sweep;
+     - time-up burst: 3,925 time-up = 3,925 receipts; 69 checkpoints + 6 empty by the sweep;
+     - every attempt was scored, and none was left open.
+   - **The time-up burst's one failure** was a TCP reset on a submit: a keep-alive connection that Node closed just as k6 reused it. The room's backoff sent it again with the same request id and got the receipt. This is the case that retry exists for.
+4. **Where the time goes:** the containers' CPU quotas, read from cgroup `cpu.stat` (the share of 100 ms periods in which a container hit its quota):
+   - **PgBouncer:** 31 % of its periods at its 0.5-core cap. It is single-threaded, and every query goes through it. This is the bottleneck.
+   - **Each API replica:** 9 % at its 1-core cap.
+   - **Postgres:** never capped (3 cores allowed, at most 1.8 used).
+   - **The worker:** at most 1 core while it scored.
+   - **The host:** load average 10–17 on 8 cores during the 300–600 logins/s and the surge's entry.
+5. **The tuning experiment** (staging only, with `docker update` and `--scale`; nothing on project `sirat` changed):
+   - **PgBouncer at 1 core:**
+     - its capped periods fell from 31 % to 2.7 %;
+     - at 400 logins/s, login p95 went from 4.9 s to 2.0 s, and 395/s were reached instead of 359;
+     - the 4,000-student surge passed every threshold (table above): start p95 went from 1,820 to 163 ms, login from 995 to 101.
+   - **6 API replicas instead of 4** (with PgBouncer at 1 core): login p95 was 1.15 s at both 300/s and 400/s, against 0.8 s and 2.0 s with 4 replicas. No clear gain while k6 shares the host: 6 API cores, Postgres, PgBouncer and k6 together want more than 8. That needs a run from outside generators.
+   - **2× stress, 8,000 students at 100 starts/s** (6 replicas, PgBouncer at 1 core, all 8,000 in the room within 111 s):
+     - 0 of 88,485 requests failed;
+     - the report matched k6: 6,269 submitted + 1,555 time-up = 7,824 receipts, 176 by the sweep, all 8,000 scored;
+     - API p95 365 ms; checkpoint 20, submit 117 and room 366;
+     - the entry missed the 500 ms target: exams 513, login 828 and start 1,020;
+     - the host was at load 21 on 8 cores, with k6 alone at 2.3 cores and 2.7 GB.
+6. **What follows:**
+   - **PgBouncer to 1 core** in `infra/docker-compose.yml` (a data-service change, applied as its own step: RUNBOOK section 2). Waits for Rasel's go.
+   - **4 API replicas stay** until a run from outside generators shows what 6 would give.
+   - **The expected load fits:**
+     - 3,000–4,000 students opening one exam within a few minutes is 10–70 starts/s;
+     - this host passed 100 starts/s for 4,000 students once PgBouncer had a full core;
+     - with compose as it is, the entry is slow (p95 up to 1.8 s) but nothing fails or is lost.
+   - **An outside run** (the window, 2 generators) stays the way to measure nginx, Cloudflare and the real per-IP limits before the first real exam.
+7. **Found on the way:**
+   - **A root cron removed images the deploy keeps:** `/etc/cron.d/docker-image-prune` ran `docker image prune -af --filter until=24h` every night (added by hand on 1 Nov, not in the repo).
+     - It had removed the previous release's images (3bc3769), so `deploy.sh --rollback` would fail. A deploy's own automatic rollback still works, because the live images are in use.
+     - It had also removed f812953's migrate image, which staging needs. That image was rebuilt from the same commit for this run.
+     - **Fix, as root:** drop `-a` (dangling images only), or remove the line, since `deploy.sh` prunes its own old tags. RUNBOOK section 2, "Keep the images".
+   - **k6 could not read its scripts:** three `loadtests/*.js` files in the VPS clone were mode 600, and the k6 image's own user got "permission denied". `load-staging.sh` now runs the k6 container as the clone's user.
+
 ## 2026-12-17 — Error tracking for the web (Claude, handling the project for Rasel; the rest of the 16 Dec go for error tracking)
 
 1. **The API's rules, unchanged:** no SDK; an event carries the error's type, its stack frames and the route as a pattern, never the message, a URL's values, a header, a cookie or who the user was. The same `SENTRY_DSN`, `SENTRY_ENVIRONMENT` and release (the deployed SHA), which compose now passes to the web container by name. Blank DSN: off, nothing is sent and `/client-errors` reads nothing.
