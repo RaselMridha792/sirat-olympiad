@@ -3,6 +3,8 @@
 Read this file first, every session. It is short on purpose. Details live in `docs/`.
 Owner: Rasel Mridha (Exprovia). Reply to the owner in Bengali; code, comments and docs stay in English.
 
+**New machine (since 2026-12-30): read `docs/HANDOFF.md` right after this file.** It has the current state, the last sessions, the next steps and where the private handoff (Claude memory, client items) lives.
+
 ## 1. DO and DON'T (the rules that matter most)
 
 ### DO
